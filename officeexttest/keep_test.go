@@ -3,9 +3,13 @@ package officeexttest_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -13,7 +17,7 @@ import (
 	"github.com/cto-up/office-ext-go/officeexttest"
 )
 
-const keeping = `{"id":"com.acme.forms","prefix":"acme_forms","version":"1.0.0","for":"team","service":{"keeps":true}}`
+const keeping = `{"id":"com.acme.forms","prefix":"acme_forms","version":"1.0.0","for":"team","service":{"keeps":true,"public":{"name":"forms"}}}`
 
 // forms keeps a form per installation, closed while it is removed.
 type forms struct {
@@ -54,6 +58,45 @@ func (f *forms) Usage(_ context.Context, in officeext.Installation) ([]officeext
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return []officeext.Count{{Label: officeext.Text{"en": "forms"}, N: f.made[in.ID]}}, nil
+}
+
+// ServePublic opens the one form each installation has.
+func (f *forms) ServePublic(w http.ResponseWriter, r *http.Request, in officeext.Installation) {
+	if r.URL.Path != "/form-of-"+in.ID {
+		http.Error(w, "this form is over", http.StatusNotFound)
+		return
+	}
+	org, err := in.Office.Organization(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = fmt.Fprintf(w, "%s asks, %s answers. %sform-of-%s", org.Name, r.FormValue("name"), org.PublicAddress, in.ID)
+}
+
+func TestAVisitorOpensThePageOfOneInstallation(t *testing.T) {
+	manifest := filepath.Join(t.TempDir(), "extension.json")
+	if err := os.WriteFile(manifest, []byte(keeping), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	office := officeexttest.New(t, &forms{made: map[string]int64{}, closed: map[string]bool{}}, manifest)
+	in, other := office.Install(nil), office.Install(nil)
+	path := "form-of-" + in.ID
+	status, page := in.Visit(http.MethodPost, path, url.Values{"name": {"Ana"}})
+	if status != http.StatusOK || !strings.HasPrefix(page, "Test asks, Ana answers. http") || !strings.HasSuffix(page, "/go/forms/"+path) {
+		t.Errorf("%d %s", status, page)
+	}
+	if status, page := other.Visit(http.MethodGet, path, nil); status != http.StatusNotFound {
+		t.Errorf("another organization's address opened it: %d %s", status, page)
+	}
+	in.Remove()
+	if status, _ := in.Visit(http.MethodGet, path, nil); status != http.StatusNotFound {
+		t.Errorf("removed, it answered %d", status)
+	}
+	in.InstallAgain(nil)
+	if status, _ := in.Visit(http.MethodGet, path, nil); status != http.StatusOK {
+		t.Errorf("installed again, it answered %d", status)
+	}
 }
 
 func TestARemovalKeepsWhatPeopleMadeUntilTheErase(t *testing.T) {

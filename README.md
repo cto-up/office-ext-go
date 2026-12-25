@@ -195,6 +195,35 @@ For a verdict that must not outlive what it was given on.
 | A file | 25 MB, and 10 given for a run. They have 15 minutes to save one |
 | `PageChanged` | 30 a minute for one page of one team or connection. `Count` is 0 to 1,000,000; 0 clears it, nil leaves it |
 
+## Give a page to people without an account
+
+1. In `extension.json`, add to `service`: `"public": { "name": "forms" }`. Office then opens `/go/forms/<token>` on the
+   organization's own address, and sends the browser to you.
+2. Make a token nobody can guess for each page, up to 100 of `A-Z a-z 0-9 _ -`, and give people the link:
+
+   ```go
+   org, err := in.Office.Organization(ctx) // org.Name, org.Logo: show them first
+   link := org.PublicAddress + token
+   ```
+
+3. Answer the visitors. `r.URL.Path` is `/<token>`, then what your page adds:
+
+   ```go
+   func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officeext.Installation) {
+       token, rest, _ := strings.Cut(r.URL.Path[1:], "/")
+       form, err := s.form(r.Context(), in.ID, token) // of this installation only
+   ```
+
+   Check: `status, page := in.Visit("GET", token, nil)`.
+
+> Note: the page has no origin: a form is sent and scripts run, but there is no cookie, no storage and no `fetch` to
+> your service. Lead to your other pages with links relative to the page.
+
+> Note: a removed installation's pages are closed for you. While it is turned off, Office closes the links; a page
+> already open still reaches you.
+
+> Note: `Organization` is a call to Office: keep its answer some minutes.
+
 ## Work for each person
 
 With `"for": "person"`, each person connects an account of their own, and you work for them alone.

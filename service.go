@@ -192,6 +192,10 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.signIns.ServeHTTP(w, r)
 		return
 	}
+	if p, ok := s.ext.(Publisher); ok && s.manifest.Service.Public != nil && strings.HasPrefix(r.URL.Path, publicPaths) {
+		s.servePublic(w, r, p)
+		return
+	}
 	handle, known := calls[call]
 	if r.Method != http.MethodPost || !known && call != "setup" {
 		s.write(w, nil, refuse(http.StatusNotFound, s.manifest.Prefix+"_no_such_call", "this is the service of an Office extension"))

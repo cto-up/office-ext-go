@@ -23,6 +23,9 @@ type manifest struct {
 	Service *struct {
 		Events []string `json:"events"`
 		Keeps  bool     `json:"keeps"`
+		Public *struct {
+			Name string `json:"name"`
+		} `json:"public"`
 	} `json:"service"`
 	Provides struct {
 		Commands []struct {
@@ -60,6 +63,7 @@ var abilities = []ability{
 	{"commands", "Commands", func(m manifest) bool { return len(m.Provides.Commands) > 0 }, is[Commander]},
 	{"accounts", "Connect", func(m manifest) bool { return m.For == "person" }, is[Connector]},
 	{"keeps", "Removed", func(m manifest) bool { return m.Service.Keeps }, is[Keeper]},
+	{"public pages", "ServePublic", func(m manifest) bool { return m.Service.Public != nil }, is[Publisher]},
 }
 
 func is[T any](ext Extension) bool { _, ok := ext.(T); return ok }

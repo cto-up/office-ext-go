@@ -48,6 +48,7 @@ type Office struct {
 		Name                officeext.Text
 		Apps                []string
 		Pages               []page
+		Service             struct{ Public struct{ Name string } }
 		Provides            struct {
 			Fields   []field
 			Commands []command
@@ -361,7 +362,7 @@ func (o *Office) tool(as caller, name string, args json.RawMessage) (any, error)
 	if name == "office_whoami" {
 		return map[string]any{"tenantId": "test", "tenant": "test", "extension": map[string]string{
 			"installation": in.ID, "id": o.manifest.ID, "version": in.version, "state": in.state,
-		}}, nil
+		}, "organization": o.organization()}, nil
 	}
 	if in.state != stateOn {
 		return nil, fmt.Errorf("extension_not_allowed: %s: the installation is %s", name, in.state)

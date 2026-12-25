@@ -194,6 +194,26 @@ info:
 
     When the provider refuses to renew the access, name the field in `again`: the extension's page says **Sign in again**.
 
+    ## Public pages
+
+    People without an account open pages of yours when the manifest has `"public": {"name": "forms"}` in `service`.
+
+    1. Make a token for each page: up to 100 of `A-Z a-z 0-9 _ -`, that nobody can guess.
+    2. Give people `organization.publicAddress` of `office_whoami`, then the token: `https://acme.office.example/go/forms/<token>`.
+       It goes on working when your service moves.
+    3. Answer `GET {your address}/public/{installation}/{token}`: Office sends the browser there. Open the token for that
+       installation only, or one organization's address opens the page of another. Nothing else of the link arrives.
+    4. Show `organization.name` and its `logo` first: the visitor knows the organization, not you.
+
+    | The visitor's link | What it shows |
+    | --- | --- |
+    | You are turned off | Office says that the page is closed for now; it works again once you are on |
+    | You are removed | Office says that it is over. Installed again, you have the same installation when you keep people's work: the link works |
+    | The token is over | Your page says so, and whom to ask |
+
+    Beside Office, a page of yours runs with no origin of its own (`Content-Security-Policy: sandbox`): forms are sent,
+    scripts run, and there is no cookie, no storage and no `fetch` to your own service. Only `/oauth/` has its origin.
+
     ## Run a command
 
     1. On `command.run`, keep `runId` for 30 days, as you keep `delivery`: the same run may be told
@@ -1007,6 +1027,20 @@ components:
             id: { $ref: "#/components/schemas/ExtensionID" }
             version: { $ref: "#/components/schemas/Version" }
             state: { type: string, enum: [draft, "on", "off"] }
+        organization:
+          type: object
+          description: How the organization shows itself to people outside, for your public pages.
+          required: [name]
+          properties:
+            name: { type: string }
+            address: { type: string, format: uri, description: Its address in Office }
+            logo: { type: string, format: uri, description: "A WebP picture; 404 when it has none" }
+            publicAddress:
+              type: string
+              format: uri
+              description: |
+                Where your public pages start, with a slash at the end; absent when the manifest names none. Give
+                people `publicAddress` + token.
     DeliveryID: { type: string, format: uuid }
     InstallationID: { type: string, format: uuid }
     ConnectionID: { type: string, format: uuid, description: A person's account with this installation. It says nothing of who they are. }
