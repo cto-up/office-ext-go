@@ -359,5 +359,6 @@ Make it safe to repeat: keep `e.Delivery` in your own table, in the same transac
 - `go test ./...` runs all but the tests on Postgres. For those, set `OFFICE_EXT_TEST_DSN` to a role with an empty schema of its own, and add `-p 1`.
 - `contract/v1/openapi.yaml` is a copy of Office's. To check it, set `OFFICE_CHECKOUT` to the folder of an Office checkout: `OFFICE_CHECKOUT=../office go test -run TheContractIsOffices .`
 - To try the kit against a real Office, set `OFFICE_EXT_KIT` to the full path of this folder, then run `make test-it` in an Office checkout. Its tests `TestAServiceBuiltOnTheKitLivesItsLifeInOffice_Integration`, and those of `extension_kit_commands_it_test.go`, run `internal/realoffice`; without the variable they are skipped.
+- An extension with a service in Go can have its tests run on GitHub by [`extension.yml`](.github/workflows/extension.yml): copy the four lines at its top.
 
 MIT: see [LICENSE](LICENSE).
