@@ -127,6 +127,40 @@ For a verdict that must not outlive what it was given on.
 
 > Note: never keep or log `run.Input`, unless you must: it is what a person typed. The kit does neither.
 
+## Have your links show what they lead to
+
+1. Name what you hold under `provides.things` of `extension.json`: its page, its path, and two commands with the effect `read`:
+
+   ```json
+   "things": [{ "key": "form", "label": { "en": "Form" }, "icon": "list_checks", "page": "forms", "path": "{id}",
+                "describe": "acme_forms_describe", "find": "acme_forms_find" }]
+   ```
+
+   Check: `npx office-ext check`.
+2. Answer both with `officeext.Things`, for the person who looks:
+
+   ```go
+   func things(ctx context.Context, in officeext.Installation, run officeext.Run, q officeext.ThingQuery) ([]officeext.Thing, error) {
+       if len(q.IDs) > 0 {
+           return formsByID(ctx, in.ID, q.IDs, q.Teams)
+       }
+       return formsByTitle(ctx, in.ID, q.Text, q.Teams)
+   }
+
+   // In Commands: "acme_forms_describe": officeext.Things(things), "acme_forms_find": officeext.Things(things)
+   ```
+
+   Check: `in.DescribeThings(person, teams, "form", "f1")` and `in.FindThings(person, teams, "form", "leave")`.
+3. Leave out what is of no team of `q.Teams`, or what the person may not open: its link is then shown locked, with no title.
+
+| Limit | |
+| --- | --- |
+| Time | 2 seconds. Office then shows a plain link, and the search says that you did not answer |
+| An answer | 50 described, 20 found |
+| A text | Title 200 characters, state 40, person 100. `Things` refuses more, and says so in your log |
+
+> Note: Office keeps no answer, and who looked is written nowhere: do the same.
+
 ## Give a page its files, and tell it what is new
 
 1. Give the command a field of files in `extension.json`: `"files": { "type": "array", "format": "file", "title": "Files" }`. Your page fills it with the ids of `app.pickFiles`.

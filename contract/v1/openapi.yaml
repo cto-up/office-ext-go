@@ -200,7 +200,7 @@ info:
        twice, and by two deliveries. You acted on it already: answer 2xx and do nothing.
     2. Call `office_get_command_run` with your key and `runId`. It answers `command`, `input`, `by`,
        `pass`, `expiresAt`, and `itemId` on a card, `teamId` from one of your pages, or `connection` with `for: person`.
-       `onPage` is true from one of your pages.
+       `onPage` is true from one of your pages, and for a link or a search (see "Say what your links lead to").
        `by.locale` is the language to answer in, `en` or `fr`: that of the screen they asked on, else
        the one of their profile, else `en`. It answers `run_over`: nobody waits any more, do nothing.
     3. Do the work. For what the person asks for, call Office with `Authorization: Bearer {pass}`
@@ -223,6 +223,23 @@ info:
     | Keep it | In memory. Never in a log or a database |
 
     Its calls count as your key's.
+
+    ## Say what your links lead to
+
+    Your manifest names two commands for each kind of `provides.things`. Office runs them itself, as a run from one of
+    your pages of no team, for a link somebody looks at and for a search. Finish with `ok: true` and `data`:
+    `{"things": [{"id", "title", "state", "person", "updated", "team"}]}`, an empty list for none.
+
+    | | `describe` | `find` |
+    | --- | --- | --- |
+    | `input` | `ids`, 50 at most, and `teams` | `text`, 200 characters at most, and `teams` |
+    | Answer | Those the person may open, 50 at most. Leave out the others: their link is then shown locked | Those with the text in their title, 20 at most, the likeliest first, each with its `team` |
+
+    `teams` are the person's teams that have you: show nothing of another. `id` is 64 characters at most, of letters without
+    accents, digits and `- _ . ~ @ = +`. `title` is 200 characters at most, `state` 40, `person` 100, in the language of
+    `by.locale`. `updated` is a time. Over a limit, Office refuses the answer with the limit, and shows a plain link.
+
+    Office waits 2 seconds, then does without you, and forgets the run: `run_over`. It keeps no answer: never keep nor log who looked.
 
     ## The files of a page
 

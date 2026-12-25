@@ -51,6 +51,7 @@ type Office struct {
 		Provides            struct {
 			Fields   []field
 			Commands []command
+			Things   []thing
 		}
 	}
 	// wire sees each call to the service, for the tests of the kit.
