@@ -1,0 +1,4 @@
+# Sample values: a test key, and the secret of the signed examples.
+store_test.go:generic-api-key:36
+contract/v1/openapi.yaml:generic-api-key:922
+contract/v1/openapi.yaml:generic-api-key:926

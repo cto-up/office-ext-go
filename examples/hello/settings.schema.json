@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "required": ["team"],
+  "additionalProperties": false,
+  "properties": {
+    "team": { "type": "string", "title": { "en": "The id of the team" }, "maxLength": 36 }
+  }
+}

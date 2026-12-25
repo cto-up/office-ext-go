@@ -1,0 +1,13 @@
+{
+  "contract": 1,
+  "id": "com.example.hello",
+  "prefix": "x_hello",
+  "for": "team",
+  "version": "1.0.0",
+  "name": { "en": "Hello" },
+  "description": { "en": "Send a test makes a card on the board of a team." },
+  "service": {
+    "access": { "cards": "change" },
+    "settings": "settings.schema.json"
+  }
+}

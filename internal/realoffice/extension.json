@@ -1,0 +1,43 @@
+{
+  "contract": 1,
+  "id": "com.example.check",
+  "prefix": "x_check",
+  "for": "team",
+  "version": "1.0.0",
+  "name": { "en": "Check" },
+  "description": { "en": "Gives a verdict on an amount. It runs in Office's own tests only." },
+  "service": {
+    "run": { "ours": "https://check.services.example.com" },
+    "events": ["item.created", "item.fields_changed", "app.changed"],
+    "access": { "cards": "change" },
+    "settings": "settings.schema.json"
+  },
+  "apps": ["x_check_log"],
+  "provides": {
+    "fields": [
+      { "key": "x_check_amount", "on": "card", "kind": "number", "label": { "en": "Amount" } },
+      {
+        "key": "x_check_verdict", "on": "card", "kind": "choice", "choices": ["within_limit", "over_limit"],
+        "writer": "extension", "headline": true, "resets_with": ["x_check_amount"], "label": { "en": "Verdict" }
+      }
+    ],
+    "commands": [
+      {
+        "key": "x_check_approve",
+        "label": { "en": "Approve" },
+        "description": { "en": "Approves the amount, or ends in one of the ways a command can." },
+        "effect": "change",
+        "on": "card",
+        "input": {
+          "type": "object",
+          "required": ["how"],
+          "additionalProperties": false,
+          "properties": {
+            "how": { "type": "string", "title": { "en": "How it ends" }, "enum": ["approve", "refuse", "crash", "elsewhere", "wait"] },
+            "card": { "type": "string", "title": { "en": "Another card" }, "maxLength": 40 }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,928 @@
+openapi: 3.0.3
+info:
+  title: Office extension service
+  version: "1.0.0"
+  description: |
+    What Office asks of an extension's service. Office is the caller: every
+    path is under the address the service runs at, `https` on a public host.
+
+    ## Which calls you answer
+
+    | Call | When | Time limit | Tried again by Office |
+    | --- | --- | --- | --- |
+    | `POST /setup` | An installation begins, moves to you, or gets a new key | 20 s | No. An administrator does it |
+    | `POST /check` | **Test connection**, before or after installing | 20 s | No |
+    | `POST /settings` | **Install**, and each time a setting is saved | 20 s | No |
+    | `POST /updated` | The installation is about to run another version of your manifest | 20 s | Every hour, while you are silent |
+    | `POST /events` | Something you asked for happened | 15 s | Yes, for 15 hours |
+    | `POST /test` | **Send a test** | 20 s | No |
+    | `POST /erase` | Removed, moved away, never installed, or its organization is deleted | 20 s | Yes, for 15 hours |
+    | `POST /connect-check` | **Test connection**, by a person about their own account | 20 s | No |
+    | `POST /connect` | **Connect**, by a person | 20 s | No |
+    | `POST /disconnect` | A person disconnected, left, or an administrator turned you off | 20 s | Yes, for 15 hours |
+
+    | `POST /sign-in` | **Sign in with** a provider, on a field of type `oauth` | 20 s | No |
+    | `POST /sign-in-state` | A form with such a field opens, or a sign-in window comes back | 20 s | No |
+
+    Those with a connection are for an extension whose manifest has `for: person`: see "For each person". The last two
+    are for a form with a field of type `oauth`: see "Sign in with a provider". Without one, you are never asked.
+
+    ## Headers
+
+    | Header | On | Holds |
+    | --- | --- | --- |
+    | `Content-Type` | All | `application/json` |
+    | `Office-Installation` | All | The installation the call is about. It tells you which secret to check with |
+    | `Office-Delivery` | All | A UUID for this message. A repeat carries the same one |
+    | `Idempotency-Key` | All | The same value as `Office-Delivery` |
+    | `Office-Signature` | All | `sha256=` and 64 hexadecimal digits |
+    | `Office-Event` | `/events` | The event's name, as in the body |
+
+    ## Check the signature
+
+    `Office-Signature` is the HMAC-SHA256 of the **raw body**, before you parse
+    it. The key is the text of `signingSecret` as you received it: do not decode
+    its hexadecimal digits. Compare in constant time. `x-signature-examples`, at
+    the end of this file, has bodies and their signatures to test yours with.
+
+    `Office-Delivery` and `Office-Installation` are not signed themselves. The signed body
+    repeats them: that is why step 3 compares.
+
+    1. Read `Office-Installation` and find the secret you keep for it. You have
+       none: answer 404 `unknown_installation`.
+    2. Check the signature. It is wrong: answer 401 `bad_signature`, and do nothing.
+    3. Check that `installation` in the body is the header's, and `delivery` is
+       `Office-Delivery`. If not, answer 401 `bad_signature`.
+    4. For every call but an event, check too that `call` is the path you were
+       called at, and `sentAt` is at most 5 minutes from your clock. If not, answer
+       401 `bad_signature`.
+
+    An event has no `call` and no `sentAt`, and is not refused for its age: one that failed
+    is sent again up to 15 hours later, or when an administrator asks. It is
+    recognised by its delivery.
+
+    ## Setup, before any secret exists
+
+    The secret arrives in the setup itself, so its signature proves only that the
+    body is whole. What proves who sent it is a call back to Office:
+
+    1. Start your service with the addresses of the Offices it works for: exact ones,
+       such as `https://acme.office.example`, or all organizations of one, such as
+       `https://*.office.example`. `officeUrl` is not one of them: answer 403
+       `office_not_allowed`, and call nothing.
+    2. Check the signature with `signingSecret`, and `sentAt`.
+    3. Call the tool `office_whoami` at `officeUrl`, with `key`, following no redirect.
+       Its answer's `extension.installation` must be this `installation`, and
+       `extension.id` your own id. If not, answer 422 `key_refused`, and keep nothing.
+    4. Keep the installation, its key and its secret, encrypted. Answer 204.
+
+    A setup for an installation you already have replaces its key and its secret, after the same
+    checks; its settings and data stay.
+
+    On a server of the customer's own, Office does not call `/setup`. The
+    administrator copies a **setup code** from Office and pastes it in the service:
+    `office-ext:v1:` then the base64url, without padding, of the JSON `SetupCode`. Do
+    steps 1, 3 and 4 with it.
+
+    ## A delivery you already had
+
+    Keep the `delivery` of each body you acted on for 30 days: it is the same on every
+    try, and signed. When one comes again, answer
+    as the first time and do nothing. Keep it in the same transaction as what you did, or a
+    crash between the two loses it or does it twice.
+
+    ## Answers
+
+    Answer from the address itself: Office follows no redirect. It reads at
+    most 256 KiB. A field it does not know is ignored, and you ignore
+    those you do not know: fields and events are added without a new
+    version of this contract. An error is `Error`, with a `code` of this file when one fits.
+    Office sends at most 64 KiB. Any call may be refused with 400 `invalid_body`, a body
+    you cannot read, or 413 `body_too_large`.
+
+    What `/events`, `/erase` and `/disconnect` answer decides whether Office tries again:
+
+    | You answer | `/events` | `/erase`, `/disconnect` |
+    | --- | --- | --- |
+    | 2xx | Received | Erased |
+    | 404 with the code `unknown_installation` | Not tried again | Erased: you hold nothing |
+    | 3xx, 408, 429, 5xx, or nothing in time | Again | Again |
+    | Any other 4xx | Not tried again | Again |
+
+    "Again" is 1 minute, 5 minutes, 30 minutes, 2 hours, then 12 hours after the
+    failure before it. Then it is given up: an administrator may send
+    an event again, and the operator of Office sees who did not erase.
+
+    ## Calling Office
+
+    Over MCP (streamable HTTP, no session), `POST {officeUrl}/mcp/v1/office` with
+    `Authorization: Bearer {key}`. The key opens nothing else.
+
+    ```
+    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"office_whoami","arguments":{}}}
+    ```
+
+    `result.structuredContent` is `Whoami`.
+
+    | State of the installation | What its key does |
+    | --- | --- |
+    | `draft` | `office_whoami` only |
+    | `on` | What an administrator allowed, in the teams they picked |
+    | `off` | `office_whoami` only; no event is sent, then or later |
+    | removed, or moved away | Nothing: 401 |
+
+    ## For each person
+
+    An extension whose manifest has `for: person` works for each person who connects an account of their
+    own, and for nobody else. A person's account is a **connection**: a UUID, that Office gives you in `/connect`.
+
+    1. `/connect-check`: try what they filled in, and keep nothing.
+    2. `/connect`: keep it, encrypted, under `connection`. Answer `ok: false` with a `problem` they can correct,
+       and keep nothing.
+    3. A command they ask for: `office_get_command_run` answers `connection`. Use that account and no other.
+    4. Something happens while they are away, such as an email: call `office_open_pass` with your key and
+       `{"connection": "…"}`. It answers `pass` and `expiresAt`. 60 an hour for a connection.
+    5. `/disconnect`: delete all you hold of the connection, the password first. Answer 2xx only once it is done,
+       and 2xx too when you hold nothing.
+
+    | What | With `for: person` |
+    | --- | --- |
+    | Your key, while `on` | `office_whoami`, `office_open_pass`, `office_get_command_run`, `office_finish_command_run` and `office_page_changed`. It opens no card of anybody |
+    | A pass, of a run or of `office_open_pass` | The person's **private board** only (`board: "private"`), as far as an administrator allowed and the person accepted. Never a team's card |
+    | A pass of `office_open_pass` | Lasts 15 minutes, reads and changes, never deletes: nobody confirmed it |
+    | They disconnect, they leave, you are turned off or removed | Every pass answers 401 at once, and `office_open_pass` answers `connection_over`: stop working for that connection |
+    | `command.run` | Has no `by` and no `connection`: only `office_get_command_run` says for whom |
+    | `by` | `kind` is `agent` when an AI agent asked for that person, with its `name`: "Prepared by Vera" |
+
+    Nobody but that person may learn that they connected: write no name, address or connection with a time in your log.
+
+    ## Sign in with a provider
+
+    A field `{ "type": "oauth", "providers": ["microsoft", "google"], "account": "address" }` is filled in by signing in,
+    in a window between the browser, you and the provider. Office never sees a code nor a token. `account` names the field
+    with the email address they must sign in as; leave it out when any account will do.
+
+    1. `/sign-in-state`: answer the `providers` you have a client id for. Office offers no other.
+    2. `/sign-in`: make a ticket, a state and a PKCE verifier, and keep them for 10 minutes. Answer `url`, `ticket` and `signIn`.
+       `url` is on your own address, and holds nothing secret.
+    3. The browser opens `url` in a window. That page sends the text `office-ext:sign-in` to the window that opened it, with
+       `postMessage`. Office's page answers `{ "ticket": "…" }`, to your address only. Take it together with the
+       `origin` of that message: it must be the `officeUrl` of the installation, or a ticket somebody else sent would do.
+       Use the ticket once, leave a cookie in this browser, and go to the provider.
+    4. The provider sends the browser back to one fixed address of yours. Check the state and the cookie before you
+       exchange the code, then that the account is the one asked for.
+    5. Send the browser to `{officeUrl}/extensions/signed-in`, with nothing added, whether it went well or not. Build that address
+       from the setup, never from the request.
+    6. `/sign-in-state` with `signIn`: answer how it ended.
+    7. The value of the field in `/check`, `/settings`, `/connect-check` and `/connect` is then `{ "signIn": "…" }`. Take
+       it for the same installation and the same field only, and keep it once. Saved again unchanged, it is `{ "keep": true }`.
+
+    When the provider refuses to renew the access, name the field in `again`: the extension's page says **Sign in again**.
+
+    ## Run a command
+
+    1. On `command.run`, keep `runId` for 30 days, as you keep `delivery`: the same run may be told
+       twice, and by two deliveries. You acted on it already: answer 2xx and do nothing.
+    2. Call `office_get_command_run` with your key and `runId`. It answers `command`, `input`, `by`,
+       `pass`, `expiresAt`, and `itemId` on a card, `teamId` from one of your pages, or `connection` with `for: person`.
+       `onPage` is true from one of your pages.
+       `by.locale` is the language to answer in, `en` or `fr`: that of the screen they asked on, else
+       the one of their profile, else `en`. It answers `run_over`: nobody waits any more, do nothing.
+    3. Do the work. For what the person asks for, call Office with `Authorization: Bearer {pass}`
+       at the same address. For your own work, use your key.
+    4. Call `office_finish_command_run` with your key: `runId`, `ok`, `message` of 1 to 300 characters,
+       that the person reads as plain text in the language of `by.locale`, and `data`, an object of at
+       most 16 KiB, for an AI agent, or 256 KiB, for your page. Once: the second answers `run_over`.
+       In `data`, put the words of somebody else, such as the title of an email, under a key named
+       `quoted`, and none in `message`: an agent must not take them for yours.
+
+    From a page, answer as fast as you can: somebody looks at it, waiting. `data` is what `app.run` gives your page.
+
+    | A pass | |
+    | --- | --- |
+    | Acts as | Who asked. History says "Ben, with Acme check" |
+    | Opens | Cards, on the boards of teams that both the person and you are in; from a page, on the board of the page's team only; with `for: person`, on the person's private board only. Any other tool answers `pass_not_allowed` |
+    | Does | At most what the command declares (`read`, `change`, `delete`), what an administrator allowed you, and what the person may do now. An administrator's pass has no administrator's right |
+    | Writes too | The fields of cards only you write |
+    | Lasts | Until you finish, 15 minutes after the run began, or until you ask for the run again, which gives a new one. Then 401 |
+    | Keep it | In memory. Never in a log or a database |
+
+    Its calls count as your key's.
+
+    ## The files of a page
+
+    Your page asks for files with `app.pickFiles` and puts their ids in a field of a command with `"type": "array"`
+    and `"format": "file"`. It gives one to save with `app.saveFile`, by an id you put in `data`. While the run is open:
+
+    | You want | Call, with `Authorization: Bearer {pass}` |
+    | --- | --- |
+    | A file the person picked | `GET {officeUrl}/public-api/v1/office/run-files/{id}`. The body is the file; its name is in `Content-Disposition` |
+    | To give them one | `POST {officeUrl}/public-api/v1/office/run-files`, the file as the body and its name in `Office-File-Name`, percent-encoded as in an address (`r%C3%A9ponse.pdf`). 201 answers `id`, `name`, `size` and `type` |
+
+    A file is 25 MB at most, and a run gives 10. One you gave is there for 15 minutes. Office erases one they
+    picked once you finish the run with `ok: true`, and else 15 minutes after the run began: copy what you must
+    keep. A refusal is `Error`, with `file_not_found`, `run_takes_no_file` (the run is not of a page),
+    `run_files_given`, `files_waiting` (30 files or 250 MB of that person), `attachment_too_large` or `text_too_long`.
+
+    ## Say that a page changed
+
+    When something new came, call `office_page_changed` with your key: an open page asks you again, and the menu
+    shows the number beside the page's name.
+
+    | Argument | |
+    | --- | --- |
+    | `page` | The page's key in your manifest |
+    | `connection`, or `teamId` | For whom: a connection with `for: person`, else a team you are in. Exactly one |
+    | `count` | How many wait, 0 to 1,000,000. It replaces the last one, and 0 clears it. Left out, the number stays |
+
+    It takes no text, and nobody is notified. 30 a minute for one page of one team or connection: beyond, `rate_limited`.
+
+    A key makes at most 120 calls a minute and 20,000 a day, from 00:00 UTC. Beyond, a tool
+    answers an error whose text starts with `rate_limited:` and says in how many
+    seconds to try again.
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: "{address}"
+    description: Where the service runs
+    variables:
+      address:
+        default: https://mail.acme.example
+paths:
+  /setup:
+    post:
+      operationId: setup
+      summary: Receive the key and the secret of an installation
+      parameters: &call
+        - $ref: "#/components/parameters/Installation"
+        - $ref: "#/components/parameters/Delivery"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Setup" }
+      responses:
+        "204": { description: The key works and is kept }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "403":
+          description: "`office_not_allowed`: the service was not started for this Office. Nothing was kept"
+          content: &error
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`key_refused`: Office did not confirm the key. Nothing was kept"
+          content: *error
+  /check:
+    post:
+      operationId: check
+      summary: Try the settings, and keep none of them
+      description: |
+        Sign in to what the settings name, and say whether it works. Change nothing, and never
+        repeat a secret in the answer. `choices` fills fields of the form: the folders of a mailbox.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsCall" }
+      responses:
+        "200":
+          description: Whether these settings work
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /settings:
+    post:
+      operationId: settings
+      summary: Keep the settings, and work with them
+      description: |
+        All the settings each time: one that is left out is no longer set. With `ok: false`, keep those you had;
+        Office then installs or saves nothing. Events start after the first `ok: true`.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsCall" }
+      responses:
+        "200":
+          description: Whether they are kept
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /updated:
+    post:
+      operationId: updated
+      summary: Learn which version of your manifest an installation runs from now on
+      description: |
+        One service answers installations on different versions: keep the one of each. `version` is the new
+        one, and `settings` are all its settings as that version has them, as for `/settings`: `{ "keep": true }` for a secret
+        you have, those the version no longer has left out, and those an administrator just filled in.
+
+        With `ok: false`, keep what you had: the installation goes on with the version it runs, and
+        its page shows your sentence. Office asks again in an hour, so answer `ok: true` for the version you have already.
+        You may be told an older version again, when Office could not finish: take it.
+
+        While you are silent the installation changes version without you, and you are told every hour until you answer.
+        In that case, and between two calls, the `version` of any other message is the one that runs.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsCall" }
+      responses:
+        "200":
+          description: Whether you work for this version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /events:
+    post:
+      operationId: events
+      summary: Learn that something happened
+      description: |
+        Answer 2xx first, then do the work. Events may come out of order: use `occurredAt`. Only what
+        the extension may open is sent, never what it did itself, and at most 1,000 a day from 00:00 UTC;
+        the next ones are not sent, then or later.
+
+        `test` asks only whether you are there, when Office has not heard from you for a while. Answer 2xx and do nothing.
+        Answer the same for an event you do not know.
+      parameters:
+        - $ref: "#/components/parameters/Installation"
+        - $ref: "#/components/parameters/Delivery"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Signature"
+        - name: Office-Event
+          in: header
+          required: true
+          schema: { $ref: "#/components/schemas/EventName" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Event" }
+      responses:
+        "204": { description: Received }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /test:
+    post:
+      operationId: test
+      summary: Make one example, as if something real had happened
+      description: |
+        A service with no example to make answers `ok: false`, with a sentence in `problem` that says so.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestCall" }
+      responses:
+        "200":
+          description: Whether the example was made
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /erase:
+    post:
+      operationId: erase
+      summary: Forget an installation
+      description: |
+        Stop working for it, and delete all you hold of it: its key, its settings, its data. Its key is
+        refused already: do not call Office. Answer 2xx only once it is done.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EraseCall" }
+      responses:
+        "204": { description: Nothing of it is left }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /connect-check:
+    post:
+      operationId: connectCheck
+      summary: Try a person's account, and keep none of it
+      description: |
+        For `for: person`. As `/check`, with the form of `service.connect`. A secret is always typed: there is no `keep`.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsCall" }
+      responses:
+        "200":
+          description: Whether this account works
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /connect:
+    post:
+      operationId: connect
+      summary: Keep a person's account, and work for them
+      description: |
+        `settings` are those of `service.connect`, and nowhere else: Office keeps none of them. With `ok: false`,
+        keep nothing. When Office hears no answer, it sends `/disconnect` for that connection: the person tries again
+        with another one.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectCall" }
+      responses:
+        "200":
+          description: Whether it is kept
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /disconnect:
+    post:
+      operationId: disconnect
+      summary: Forget a person's account
+      description: |
+        Stop working for the connection, and delete all you hold of it: the account, the password, what you copied. Its
+        passes are refused already: do not call Office. Answer 2xx only once it is done.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DisconnectCall" }
+      responses:
+        "204": { description: Nothing of it is left }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /sign-in:
+    post:
+      operationId: signIn
+      summary: Begin a sign-in at a provider
+      description: |
+        See "Sign in with a provider". Nothing of the installation changes until its settings are saved.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignInCall" }
+      responses:
+        "200":
+          description: Where to open the window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /sign-in-state:
+    post:
+      operationId: signInState
+      summary: Say which providers work, and how a sign-in ended
+      description: |
+        Changes nothing.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignInStateCall" }
+      responses:
+        "200":
+          description: What you offer, what is over, and how the sign-in asked about ended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInStateAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+components:
+  parameters:
+    Installation:
+      name: Office-Installation
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Delivery:
+      name: Office-Delivery
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Signature:
+      name: Office-Signature
+      in: header
+      required: true
+      schema: { type: string, pattern: "^sha256=[0-9a-f]{64}$" }
+  responses:
+    InvalidBody:
+      description: "`invalid_body`: the body is not what this file says. Nothing was done"
+      content: *error
+    BodyTooLarge:
+      description: "`body_too_large`: over 64 KiB. Nothing was read"
+      content: *error
+    BadSignature:
+      description: "`bad_signature`: the signature, the time or the installation is wrong. Nothing was done"
+      content: *error
+    UnknownInstallation:
+      description: "`unknown_installation`: the service holds nothing of this installation"
+      content: *error
+  schemas:
+    Setup:
+      type: object
+      required: [call, delivery, sentAt, installation, version, extension, officeUrl, key, signingSecret]
+      properties:
+        call: { type: string, enum: [setup] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        extension: { $ref: "#/components/schemas/ExtensionID" }
+        officeUrl: { $ref: "#/components/schemas/OfficeUrl" }
+        key: { $ref: "#/components/schemas/Key" }
+        signingSecret: { $ref: "#/components/schemas/SigningSecret" }
+    SetupCode:
+      type: object
+      description: What a setup code holds.
+      required: [installation, version, extension, officeUrl, key, signingSecret]
+      properties:
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        extension: { $ref: "#/components/schemas/ExtensionID" }
+        officeUrl: { $ref: "#/components/schemas/OfficeUrl" }
+        key: { $ref: "#/components/schemas/Key" }
+        signingSecret: { $ref: "#/components/schemas/SigningSecret" }
+    SettingsCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version, settings]
+      properties:
+        call: { type: string, enum: [check, settings, updated, connect-check] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        settings: { $ref: "#/components/schemas/Settings" }
+    TestCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version]
+      properties:
+        call: { type: string, enum: [test] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+    EraseCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version]
+      properties:
+        call: { type: string, enum: [erase] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+    ConnectCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version, connection, settings]
+      properties:
+        call: { type: string, enum: [connect] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        connection: { $ref: "#/components/schemas/ConnectionID" }
+        settings: { $ref: "#/components/schemas/Settings" }
+    DisconnectCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version, connection]
+      properties:
+        call: { type: string, enum: [disconnect] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        connection: { $ref: "#/components/schemas/ConnectionID" }
+    Settings:
+      type: object
+      description: |
+        The values of the form your manifest names, by field, 16 KiB at most. A secret that was not
+        typed again is `{ "keep": true }`: use the one you have. In a check, a required field that is
+        still empty is left out: it may be the one your `choices` fill.
+      additionalProperties:
+        oneOf:
+          - { type: string }
+          - { type: number }
+          - { type: boolean }
+          - $ref: "#/components/schemas/Keep"
+          - $ref: "#/components/schemas/SignedIn"
+    SignedIn:
+      type: object
+      description: The value of a field of type `oauth`, once somebody signed in.
+      required: [signIn]
+      additionalProperties: false
+      properties:
+        signIn: { $ref: "#/components/schemas/SignInID" }
+    SignInID:
+      type: string
+      format: uuid
+      description: A sign-in, as you named it. It opens nothing by itself.
+    ProviderKey:
+      type: string
+      pattern: "^[a-z][a-z0-9-]*$"
+      maxLength: 20
+      example: microsoft
+    SignInCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version, field, provider]
+      properties:
+        call: { type: string, enum: [sign-in] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        field: { type: string, maxLength: 40 }
+        provider: { $ref: "#/components/schemas/ProviderKey" }
+        account:
+          type: string
+          maxLength: 320
+          description: The email address they must sign in as, when the field has `account`.
+    SignInAnswer:
+      type: object
+      required: [ok]
+      description: With `ok`, `url`, `ticket` and `signIn` are there.
+      properties:
+        ok: { type: boolean }
+        problem: { $ref: "#/components/schemas/Problem" }
+        url:
+          type: string
+          maxLength: 500
+          description: |
+            The page to open, at the address the service runs at, with no query and no fragment. On a developer's
+            computer it is at `http://localhost`; when Office reaches the service on a private network, at any `https` address.
+        ticket: { type: string, minLength: 20, maxLength: 200, description: "Works once, for 10 minutes." }
+        signIn: { $ref: "#/components/schemas/SignInID" }
+    SignInStateCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version]
+      properties:
+        call: { type: string, enum: [sign-in-state] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        connection: { $ref: "#/components/schemas/ConnectionID" }
+        signIn: { $ref: "#/components/schemas/SignInID" }
+    SignInStateAnswer:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ProviderKey" }
+        again:
+          type: array
+          maxItems: 20
+          description: |
+            The fields whose access is over, of the settings you keep, or of those of `connection`: somebody has to sign in again.
+          items: { type: string, maxLength: 40 }
+        signIn:
+          type: object
+          description: The sign-in of the call; left out when you do not know it, or it is over.
+          required: [state]
+          properties:
+            state: { type: string, enum: [waiting, done, refused] }
+            account: { type: string, maxLength: 320, description: "Whom they signed in as, once `done`." }
+            problem: { $ref: "#/components/schemas/Problem" }
+    Keep:
+      type: object
+      required: [keep]
+      additionalProperties: false
+      properties:
+        keep: { type: boolean, enum: [true] }
+    Answer:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        problem: { $ref: "#/components/schemas/Problem" }
+    CheckAnswer:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        problem: { $ref: "#/components/schemas/Problem" }
+        choices:
+          type: object
+          description: |
+            By field of the form, a text that is no secret. Office shows the first 200 of a field, says the list is
+            cut, and takes a typed value.
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/Choice" }
+    TestAnswer:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        problem: { $ref: "#/components/schemas/Problem" }
+        itemId:
+          type: string
+          format: uuid
+          description: The card the example made, for Office to link to.
+    Problem:
+      type: object
+      description: Why it does not work, for the administrator, or for the person who connects. Required with `ok` false.
+      required: [message]
+      properties:
+        field:
+          type: string
+          maxLength: 40
+          description: The field of the form to correct.
+        message:
+          type: object
+          description: By language, two letters. English is always there.
+          required: [en]
+          properties:
+            en: { type: string, minLength: 1, maxLength: 300 }
+          additionalProperties: { type: string, minLength: 1, maxLength: 300 }
+    Choice:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, minLength: 1, maxLength: 200 }
+        label:
+          type: string
+          maxLength: 200
+          description: What the administrator reads; the value when it is left out.
+    Event:
+      type: object
+      description: |
+        Ids only, never a title or a text: read the rest over MCP.
+
+        | Event | When | `data`, beside `id` and `url` |
+        | --- | --- | --- |
+        | `item.created` | A card is created on a team's board | `teamId`, `ownerId` |
+        | `item.moved` | A card's column or status changes on its board | `teamId`, `ownerId` |
+        | `item.done` | A card that was not done becomes done | `teamId`, `ownerId` |
+        | `meeting.ended` | A meeting ends | `teamId`, `kindId` |
+        | `meeting.notes_ready` | A meeting's notes are written | `teamId`, `kindId`, `pageId` |
+        | `kb.page.version_saved` | A person saves a version of a page | `teamId`, `notebookId` |
+        | `app.changed` | Someone else than you changes your app on a card: a person or an AI agent | `itemId` (the card, as `id`), `app`, `stateId`, `elements`, `teamId`, `ownerId` |
+        | `item.fields_changed` | Someone else than you changes your fields on a card | `itemId` (the card, as `id`), `fields`, `teamId`, `ownerId` |
+        | `command.run` | Somebody asks for one of your commands | `runId` (as `id`), `command`, `by`, and `itemId` on a card; from a page `teamId` instead, and never who; with `for: person`, neither |
+        | `test` | Office asks whether you are there | No `id` |
+
+        `app.changed` comes once your app has been left alone for 2 seconds, or changed for 30 seconds
+        without a pause: usually 2 to 32 seconds after the change, 60 at most. Changes made meanwhile are one event.
+        `elements` names those written or deleted, 100 at most; it is left out when more changed: read them all.
+        Read the app with `office_app_get_state` (`itemId`, `app`). Its `writers` says who wrote each element last, whole or in part:
+        `{"a1": {"id": "…", "kind": "person"}}`, where `kind` is `person`, `agent`, `extension` or `guest`, and `id` is empty
+        for someone erased. Do what only a person may ask when `kind` is `person`, and never for an element that is not in
+        `writers`. For an agent, and for you with the pass of a run, `id` is the person acted for.
+
+        `item.fields_changed` comes at once, one event for each change. `fields` has the keys of your fields that changed,
+        never a value: read the card with `office_get_item`. A field that `resets_with` another is in it when Office emptied it.
+        Decide again on each one, and give the values you decided on in `ifFields` of `office_update_item`, null for an
+        empty field, 10 at most: when the card no longer holds them, nothing is saved and it answers `fields_changed`.
+
+        `command.run` needs no subscription: your manifest has commands. Answer 2xx first, then do the work: see
+        "Run a command" above.
+      required: [delivery, installation, version, event, occurredAt, tenant, data]
+      properties:
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+        event: { $ref: "#/components/schemas/EventName" }
+        occurredAt: { type: string, format: date-time }
+        tenant:
+          type: string
+          description: The organization. Several installations never share one of the same extension.
+        data:
+          type: object
+          required: [url]
+          properties:
+            id: { type: string }
+            url: { type: string, description: Its address in Office }
+            teamId: { type: string }
+            ownerId: { type: string }
+            notebookId: { type: string }
+            kindId: { type: string }
+            pageId: { type: string }
+            itemId: { type: string }
+            runId: { type: string, format: uuid }
+            command: { type: string, maxLength: 40, description: The key of a command of yours }
+            by:
+              type: object
+              description: "Who asked. An AI agent may act for a person; the run's pass opens what both may. Left out from a page and with `for: person`, where `office_get_command_run` says it."
+              required: [id, kind]
+              properties:
+                id: { type: string }
+                kind: { type: string, enum: [person, agent] }
+            app: { type: string, maxLength: 40, description: The key of your app }
+            stateId: { type: string }
+            fields:
+              type: array
+              maxItems: 10
+              items: { type: string, maxLength: 40, description: The key of a field of yours }
+            elements:
+              type: array
+              maxItems: 100
+              items: { type: string, maxLength: 80 }
+          additionalProperties: true
+    EventName:
+      type: string
+      pattern: "^[a-z][a-z_.]{0,63}$"
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: "`bad_signature`, `unknown_installation`, `office_not_allowed`, `key_refused`, `invalid_body`, `body_too_large`, or one of yours, which starts with your prefix."
+          maxLength: 64
+        message: { type: string, description: For whoever runs the service. Office does not show it. }
+    Whoami:
+      type: object
+      description: What `office_whoami` answers to an extension's key; fields you do not need are left out here.
+      required: [tenantId, tenant, extension]
+      properties:
+        tenantId: { type: string }
+        tenant: { type: string, description: The organization's name in its address }
+        extension:
+          type: object
+          required: [installation, id, version, state]
+          properties:
+            installation: { $ref: "#/components/schemas/InstallationID" }
+            id: { $ref: "#/components/schemas/ExtensionID" }
+            version: { $ref: "#/components/schemas/Version" }
+            state: { type: string, enum: [draft, "on", "off"] }
+    DeliveryID: { type: string, format: uuid }
+    InstallationID: { type: string, format: uuid }
+    ConnectionID: { type: string, format: uuid, description: A person's account with this installation. It says nothing of who they are. }
+    SentAt: { type: string, format: date-time }
+    Version:
+      type: string
+      description: The version of the manifest this installation runs. Organizations update at different times.
+      pattern: "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$"
+    ExtensionID:
+      type: string
+      description: The id of the manifest, such as com.acme.mail.
+      maxLength: 100
+    OfficeUrl:
+      type: string
+      description: The organization's Office, with no path and no slash at the end.
+      pattern: "^https?://[^/]+$"
+    Key: { type: string, minLength: 1, maxLength: 200 }
+    SigningSecret: { type: string, pattern: "^[0-9a-f]{64}$" }
+x-signature-examples:
+  - of: a call
+    secret: 6f1d2c3b4a5968778695a4b3c2d1e0ff00112233445566778899aabbccddeeff
+    body: '{"call":"test","delivery":"0199b7c2-6f5a-7c3b-9a10-2f4e8d7c6b5a","sentAt":"2026-12-24T09:30:00Z","installation":"5d1f0c7e-3a42-4b8e-9c55-1e2d3f4a5b6c","version":"1.0.0"}'
+    signature: sha256=22fa23ea75967005fc092ca3629f91bb1a6764e17a161f5de611a76f81971eb2
+  - of: an event
+    secret: 6f1d2c3b4a5968778695a4b3c2d1e0ff00112233445566778899aabbccddeeff
+    body: '{"delivery":"0199b7c2-6f5a-7c3b-9a10-2f4e8d7c6b5b","installation":"5d1f0c7e-3a42-4b8e-9c55-1e2d3f4a5b6c","version":"1.0.0","event":"item.done","occurredAt":"2026-12-24T09:30:00Z","tenant":"acme","data":{"id":"0b9d2c1e-6f5a-7c3b-9a10-2f4e8d7c6b5a","url":"https://acme.office.example/i/0b9d2c1e-6f5a-7c3b-9a10-2f4e8d7c6b5a"}}'
+    signature: sha256=2a04758fc744141038cc3b3dafe551b4cfcd7a40afc5a1535ee5fa8a203239c0

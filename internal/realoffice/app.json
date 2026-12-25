@@ -1,0 +1,24 @@
+{
+  "key": "x_check_log",
+  "version": "1.0.0",
+  "name": { "en": "Log" },
+  "icon": "mail",
+  "surfaces": ["card_panel"],
+  "elements": {
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": { "type": { "const": "line" }, "text": { "type": "string", "maxLength": 200 } }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "question" } }
+    }
+  },
+  "permissions": ["state"],
+  "guests": "none",
+  "maxBytes": 10000
+}

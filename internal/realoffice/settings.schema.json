@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "required": ["limit", "token"],
+  "additionalProperties": false,
+  "properties": {
+    "limit": { "type": "string", "title": { "en": "The highest amount" }, "maxLength": 10 },
+    "token": { "type": "string", "secret": true, "title": { "en": "A password" }, "maxLength": 100 }
+  }
+}
