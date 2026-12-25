@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	officeext "github.com/cto-up/office-ext-go"
@@ -341,4 +342,22 @@ func (in *Installation) post(call, delivery string, body []byte, more http.Heade
 		in.o.wire(call, req.Header, body, res.StatusCode, raw)
 	}
 	return res.StatusCode, raw
+}
+
+// EraseOne is the test of every service that keeps data: two installations hold
+// some, one is erased, and nothing of the other is missing. held counts what the
+// service has of an installation, in its own tables.
+func EraseOne(t testing.TB, first, second *Installation, held func(*Installation) int) {
+	t.Helper()
+	mine, theirs := held(first), held(second)
+	if mine == 0 || theirs == 0 {
+		t.Fatalf("give both something to hold: the first has %d, the second %d", mine, theirs)
+	}
+	first.Erase()
+	if left := held(first); left != 0 {
+		t.Errorf("%d of %d are left of the one erased", left, mine)
+	}
+	if left := held(second); left != theirs {
+		t.Errorf("the other installation had %d and has %d: is the installation in every WHERE?", theirs, left)
+	}
 }

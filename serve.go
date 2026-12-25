@@ -20,6 +20,9 @@ const cutLimit = 5 * time.Second
 // 20 seconds. It refuses to start when the manifest asks for a method ext
 // does not have.
 func Serve(ctx context.Context, cfg Config, ext Extension) error {
+	if cfg.tablesOnly {
+		return nil
+	}
 	if err := serve(ctx, cfg, ext); err != nil {
 		return fmt.Errorf("officeext: %w", err)
 	}

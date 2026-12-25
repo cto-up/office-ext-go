@@ -293,6 +293,7 @@ The fake Office is a real HTTP server. It sends setup, settings, updates, events
 | `in.SignIn(field, "google", address)` | Somebody signs in: the value for `Configure` or `Connect`. `TrySignIn` when it may be refused; `in.SignInState("")` |
 | `in.NewKey()`, `in.Off()`, `in.Erase()` | A new key, turned off, erased |
 | `in.Remove()`, `in.Usage()`, `in.InstallAgain(settings)` | With `keeps`: removed, what you count, installed again with the same ID |
+| `officeexttest.EraseOne(t, first, second, held)` | Erases the first and checks, with your count `held(in)`, that nothing of it is left and all of the second is. Every service that keeps data needs it |
 | `officeexttest.WithStore(store)` | Runs on your Postgres |
 
 ## Run it
@@ -318,6 +319,7 @@ On a server:
 | --- | --- | --- |
 | `OFFICE_URL` | The Offices you work for, separated by commas: `https://acme.office.example`, or `https://*.office.example` for each of its organizations | Does not start |
 | `DATABASE_URL` | Postgres, as your extension's role; tables go in the first schema of its search path. 4 connections, unless `pool_max_conns` says otherwise | Does not start |
+| `OFFICE_EXT_TABLES_ONLY` | `1`: brings the tables up to date and ends. A deploy runs it with a role that may change tables; the service then needs only `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Tables are made at the start |
 | `ENCRYPTION_KEY` | 64 hexadecimal digits | Does not start |
 | `PORT` | Where to listen | 8080 |
 | `OFFICE_SETUP_CODE` | The code copied from Office. One already accepted changes nothing | Office sets the service up |

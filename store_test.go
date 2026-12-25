@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -371,5 +372,54 @@ func TestAStoppedInstallationKeepsItsSecretOnly(t *testing.T) {
 				t.Errorf("of no installation: %v", err)
 			}
 		})
+	}
+}
+
+func TestAServiceUpToDateNeedsNoRightOnItsTables_Integration(t *testing.T) {
+	own := []string{`CREATE TABLE acme_mail_threads (card text)`}
+	s := postgresForTest(t, own...)
+	ctx := t.Context()
+	if _, err := s.pool.Exec(ctx, `DROP ROLE IF EXISTS acme_mail_service; CREATE ROLE acme_mail_service LOGIN;
+		GRANT USAGE ON SCHEMA public TO acme_mail_service; REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+		GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO acme_mail_service`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		conn, err := pgx.Connect(context.Background(), os.Getenv("OFFICE_EXT_TEST_DSN"))
+		if err == nil {
+			_, err = conn.Exec(context.Background(), `DROP OWNED BY acme_mail_service; DROP ROLE acme_mail_service`)
+			_ = conn.Close(context.Background())
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	u, err := url.Parse(os.Getenv("OFFICE_EXT_TEST_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.User("acme_mail_service")
+	open := func(own []string) (*PostgresStore, error) {
+		return OpenPostgres(ctx, PostgresConfig{URL: u.String(), Key: testCipherKey, Manifest: testManifest, Migrations: own})
+	}
+	low, err := open(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer low.Close()
+	if err := low.Save(ctx, Record{ID: testInstallation, Version: "1.0.0", OfficeURL: "https://a.example", Key: "k", SigningSecret: "s"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := low.pool.Exec(ctx, `TRUNCATE acme_mail_threads`); err == nil {
+		t.Error("it emptied a table")
+	}
+	if _, err := open(append(own, `CREATE TABLE acme_mail_more (card text)`)); err == nil {
+		t.Error("it made a table")
+	}
+}
+
+func TestTablesOnlyEndsWithoutServing(t *testing.T) {
+	if err := Serve(t.Context(), Config{tablesOnly: true}, &bare{}); err != nil {
+		t.Error(err)
 	}
 }

@@ -58,6 +58,9 @@ var kitMigrations = []string{
 		secret bytea NOT NULL
 	);
 	CREATE INDEX {prefix}_sign_ins_installation ON {prefix}_sign_ins (installation_id);`,
+	// From here on a service that is up to date changes no table when it starts:
+	// Office's server may then give the tables to another role than its own.
+	`COMMENT ON TABLE {prefix}_migrations IS 'What ran, by kind';`,
 }
 
 // PostgresConfig opens a PostgresStore.
@@ -127,7 +130,21 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 
 func (s *PostgresStore) sql(q string) string { return strings.ReplaceAll(q, "{prefix}", s.prefix) }
 
+// upToDate reads only: the role of a service may not make a table.
+func (s *PostgresStore) upToDate(ctx context.Context, own []string) (bool, error) {
+	var there bool
+	if err := s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, s.prefix+"_migrations").Scan(&there); err != nil || !there {
+		return false, err
+	}
+	var kit, theirs int
+	err := s.pool.QueryRow(ctx, s.sql(`SELECT count(*) FILTER (WHERE kind = 'kit'), count(*) FILTER (WHERE kind = 'own') FROM {prefix}_migrations`)).Scan(&kit, &theirs)
+	return kit >= len(kitMigrations) && theirs >= len(own), err
+}
+
 func (s *PostgresStore) migrate(ctx context.Context, own []string) error {
+	if done, err := s.upToDate(ctx, own); err != nil || done {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "office-ext "+s.prefix); err != nil {
 			return fmt.Errorf("wait for the migrations of another instance: %w", err)

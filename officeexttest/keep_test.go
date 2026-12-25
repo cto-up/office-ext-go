@@ -77,8 +77,5 @@ func TestARemovalKeepsWhatPeopleMadeUntilTheErase(t *testing.T) {
 		t.Error("the forms are not back")
 	}
 	in.Remove()
-	in.Erase()
-	if len(in.Usage()) != 0 || other.Usage()["forms"] != 1 {
-		t.Errorf("after the erase %v, and the other %v", in.Usage(), other.Usage())
-	}
+	officeexttest.EraseOne(t, in, other, func(i *officeexttest.Installation) int { return int(i.Usage()["forms"]) })
 }

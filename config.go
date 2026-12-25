@@ -36,11 +36,15 @@ type Config struct {
 	// Development allows a MemoryStore, and an Office at http://localhost.
 	// The service then listens on this machine only.
 	Development bool
+	// tablesOnly has Serve return at once: the tables are up to date.
+	tablesOnly bool
 }
 
 // ConfigFromEnv reads OFFICE_URL, DATABASE_URL, ENCRYPTION_KEY, PUBLIC_URL,
 // OFFICE_SETUP_CODE, PORT and OFFICE_EXT_DEV, and opens the store.
-// migrations are those of the service's own tables.
+// migrations are those of the service's own tables. With
+// OFFICE_EXT_TABLES_ONLY=1 it brings the tables up to date and Serve then ends:
+// a deploy does it with a role that may, and the service runs with one that may not.
 func ConfigFromEnv(ctx context.Context, manifest []byte, migrations ...string) (Config, error) {
 	cfg := Config{Manifest: manifest, SetupCode: os.Getenv("OFFICE_SETUP_CODE"), PublicURL: os.Getenv("PUBLIC_URL")}
 	switch v := os.Getenv("OFFICE_EXT_DEV"); v {
@@ -73,7 +77,7 @@ func ConfigFromEnv(ctx context.Context, manifest []byte, migrations ...string) (
 	if err != nil {
 		return cfg, err
 	}
-	cfg.Store = store
+	cfg.Store, cfg.tablesOnly = store, os.Getenv("OFFICE_EXT_TABLES_ONLY") == "1"
 	return cfg, nil
 }
 
