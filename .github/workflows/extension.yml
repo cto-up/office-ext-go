@@ -1,4 +1,5 @@
-# The tests of an extension with a service in Go. In your project,
+# The tests of an extension: its panels when it has a package.json, its service
+# when it has a go.mod. In your project,
 # .github/workflows/test.yml:
 #
 #   on: { push: { branches: [main] }, pull_request: }
@@ -26,7 +27,13 @@ jobs:
         with: { fetch-depth: 0 }
       - name: No secret in the commits
         run: docker run --rm -v "$PWD:/src" zricethezav/gitleaks:v8.30.1 git --redact --no-banner /src
+      - uses: actions/setup-node@v5
+        if: hashFiles('package.json') != ''
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+        if: hashFiles('package.json') != ''
       - uses: actions/setup-go@v6
+        if: hashFiles('go.mod') != ''
         with: { go-version-file: go.mod }
-      - run: go vet ./...
-      - run: go test -count=1 -p 1 ./...
+      - run: go vet ./... && go test -count=1 -p 1 ./...
+        if: hashFiles('go.mod') != ''
