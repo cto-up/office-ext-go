@@ -17,6 +17,8 @@ info:
     | `POST /events` | Something you asked for happened | 15 s | Yes, for 15 hours |
     | `POST /test` | **Send a test** | 20 s | No |
     | `POST /erase` | Removed, moved away, never installed, or its organization is deleted | 20 s | Yes, for 15 hours |
+    | `POST /removed` | Removed, when your manifest has `keeps` | 20 s | Yes, for 15 hours |
+    | `POST /usage` | An administrator asks what you hold, or you just erased | 5 s | No |
     | `POST /connect-check` | **Test connection**, by a person about their own account | 20 s | No |
     | `POST /connect` | **Connect**, by a person | 20 s | No |
     | `POST /disconnect` | A person disconnected, left, or an administrator turned you off | 20 s | Yes, for 15 hours |
@@ -26,6 +28,19 @@ info:
 
     Those with a connection are for an extension whose manifest has `for: person`: see "For each person". The last two
     are for a form with a field of type `oauth`: see "Sign in with a provider". Without one, you are never asked.
+
+    ## Keep people's work
+
+    With `"keeps": true` under `service`, a removal has you stop, and not erase:
+
+    1. `/removed`: delete the key, the settings, the sign-ins and every person's account. Keep the work, and the signing
+       secret. Close your public pages. Do nothing more for it.
+    2. Installed again: `/setup`, with the **same** `installation`. The work is there again.
+    3. `/erase` comes 7 days after an administrator asked for it, or at once when the organization is deleted.
+    4. `/usage` comes at any time, once removed too, and after `/erase`: it must then count 0, or answer
+       404 `unknown_installation`.
+
+    Without `keeps`, a removal is an `/erase` at once.
 
     ## Headers
 
@@ -100,11 +115,11 @@ info:
     Office sends at most 64 KiB. Any call may be refused with 400 `invalid_body`, a body
     you cannot read, or 413 `body_too_large`.
 
-    What `/events`, `/erase` and `/disconnect` answer decides whether Office tries again:
+    What `/events`, `/erase`, `/removed` and `/disconnect` answer decides whether Office tries again:
 
-    | You answer | `/events` | `/erase`, `/disconnect` |
+    | You answer | `/events` | `/erase`, `/removed`, `/disconnect` |
     | --- | --- | --- |
-    | 2xx | Received | Erased |
+    | 2xx | Received | Done |
     | 404 with the code `unknown_installation` | Not tried again | Erased: you hold nothing |
     | 3xx, 408, 429, 5xx, or nothing in time | Again | Again |
     | Any other 4xx | Not tried again | Again |
@@ -426,6 +441,46 @@ paths:
         "401": { $ref: "#/components/responses/BadSignature" }
         "413": { $ref: "#/components/responses/BodyTooLarge" }
         "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /removed:
+    post:
+      operationId: removed
+      summary: Stop working for an installation, and keep people's work
+      description: |
+        For a manifest with `keeps`. See "Keep people's work". Its key is refused already: do not call Office.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RemovedCall" }
+      responses:
+        "204": { description: "The key, the settings and the accounts are deleted; the work is kept" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
+  /usage:
+    post:
+      operationId: usage
+      summary: Count what you hold of an installation
+      description: |
+        For a manifest with `keeps`. Changes nothing. Count what people made, not your own rows.
+      parameters: *call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UsageCall" }
+      responses:
+        "200":
+          description: What there is
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageAnswer" }
+        "400": { $ref: "#/components/responses/InvalidBody" }
+        "401": { $ref: "#/components/responses/BadSignature" }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
+        "404": { $ref: "#/components/responses/UnknownInstallation" }
   /connect-check:
     post:
       operationId: connectCheck
@@ -623,6 +678,42 @@ components:
         sentAt: { $ref: "#/components/schemas/SentAt" }
         installation: { $ref: "#/components/schemas/InstallationID" }
         version: { $ref: "#/components/schemas/Version" }
+    RemovedCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version]
+      properties:
+        call: { type: string, enum: [removed] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+    UsageCall:
+      type: object
+      required: [call, delivery, sentAt, installation, version]
+      properties:
+        call: { type: string, enum: [usage] }
+        delivery: { $ref: "#/components/schemas/DeliveryID" }
+        sentAt: { $ref: "#/components/schemas/SentAt" }
+        installation: { $ref: "#/components/schemas/InstallationID" }
+        version: { $ref: "#/components/schemas/Version" }
+    UsageAnswer:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [label, count]
+            properties:
+              label:
+                type: object
+                description: By language, 1 to 60 characters, as it reads after the number. `en` is always there.
+                required: [en]
+                additionalProperties: { type: string, minLength: 1, maxLength: 60 }
+                example: { en: forms, fr: formulaires }
+              count: { type: integer, format: int64, minimum: 0 }
     ConnectCall:
       type: object
       required: [call, delivery, sentAt, installation, version, connection, settings]

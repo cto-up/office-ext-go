@@ -157,6 +157,50 @@ func (in *Installation) Card(fields officeext.Fields) *Card {
 	return c
 }
 
+// Remove removes an extension with keeps: its key is dead, and the service is
+// told twice. What people made must still be there: see Usage.
+func (in *Installation) Remove() {
+	in.o.t.Helper()
+	in.o.set(func() {
+		delete(in.o.installations, in.ID)
+		for _, a := range in.accounts {
+			a.over = true
+		}
+	})
+	in.expect(http.StatusNoContent, "removed", nil)
+}
+
+// InstallAgain installs a removed one again, with the same ID.
+func (in *Installation) InstallAgain(settings map[string]any) {
+	in.o.t.Helper()
+	in.o.set(func() { in.state, in.accounts = stateDraft, nil; in.o.installations[in.ID] = in })
+	in.NewKey()
+	if a := in.Configure(settings); !a.OK {
+		in.o.t.Fatalf("Configure refused the settings: %+v", a.Problem)
+	}
+}
+
+// Usage is what the service counts, by its English label; empty once it erased.
+func (in *Installation) Usage() map[string]int64 {
+	in.o.t.Helper()
+	body := in.body("usage", nil)
+	status, raw := in.post("usage", deliveryOf(body), body, nil)
+	out := map[string]int64{}
+	if status == http.StatusNotFound && strings.Contains(string(raw), "unknown_installation") {
+		return out
+	}
+	var a struct {
+		Lines []officeext.Count `json:"lines"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil || status != http.StatusOK {
+		in.o.t.Fatalf("usage answered %d %s", status, raw)
+	}
+	for _, c := range a.Lines {
+		out[c.Label["en"]] = c.N
+	}
+	return out
+}
+
 // Erase removes the installation: its key is dead, and the service is told
 // twice. The test fails unless it holds nothing after the first.
 func (in *Installation) Erase() {

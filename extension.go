@@ -38,6 +38,26 @@ type EventHandler interface {
 	Event(ctx context.Context, in Installation, e Event) error
 }
 
+// Keeper is needed when the manifest has keeps: the service holds people's
+// work, which a removal leaves there.
+type Keeper interface {
+	// Removed stops working for the installation: close its public pages, and
+	// delete nothing people made. The kit deletes the key, the settings, the
+	// sign-ins and the accounts after it. Installed again, the installation has
+	// the same ID, and Configure is called. It must not call Office.
+	Removed(ctx context.Context, in Installation) error
+	// Usage counts what people made in the installation, also once removed: 3
+	// counts at most, within 5 seconds.
+	Usage(ctx context.Context, in Installation) ([]Count, error)
+}
+
+// Count is how many of one thing there are. Label is read after the number,
+// such as "forms", 60 characters at most.
+type Count struct {
+	Label Text  `json:"label"`
+	N     int64 `json:"count"`
+}
+
 // Tester answers "Send a test".
 type Tester interface {
 	Test(ctx context.Context, in Installation) (TestResult, error)

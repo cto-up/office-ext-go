@@ -346,3 +346,30 @@ func TestAnEncryptionKeyIsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestAStoppedInstallationKeepsItsSecretOnly(t *testing.T) {
+	stores := map[string]Store{"memory": NewMemoryStore()}
+	if os.Getenv("OFFICE_EXT_TEST_DSN") != "" {
+		stores["postgres"] = postgresForTest(t)
+	}
+	for name, s := range stores {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			rec := Record{ID: testInstallation, Version: "1.0.0", OfficeURL: "https://acme.office.example", Key: testKey, SigningSecret: testSecret}
+			if err := errors.Join(s.Erase(ctx, rec.ID), s.Save(ctx, rec), s.SaveSettings(ctx, rec.ID, "1.0.0", json.RawMessage(`{"password":"hunter2"}`)),
+				s.(ConnectionStore).SaveConnection(ctx, rec.ID, Connection{ID: testDelivery, Settings: json.RawMessage(`{}`)}), s.(KeepingStore).Stop(ctx, rec.ID)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Load(ctx, rec.ID)
+			if err != nil || got.Key != "" || got.Settings != nil || got.SigningSecret != testSecret {
+				t.Errorf("key %t, settings %t: %v", got.Key != "", got.Settings != nil, err)
+			}
+			if all, err := s.(ConnectionStore).ListConnections(ctx, rec.ID); err != nil || len(all) != 0 {
+				t.Errorf("%d accounts are left: %v", len(all), err)
+			}
+			if err := s.(KeepingStore).Stop(ctx, testDelivery); !errors.Is(err, ErrUnknownInstallation) {
+				t.Errorf("of no installation: %v", err)
+			}
+		})
+	}
+}

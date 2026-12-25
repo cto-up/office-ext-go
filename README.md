@@ -24,9 +24,13 @@ go get github.com/cto-up/office-ext-go
    | `Commander` | `Commands` | `provides.commands` names one |
    | `Tester` | `Test` | You want **Send a test** |
    | `Connector` | `CheckConnection`, `Connect`, `Disconnect` | `"for": "person"` |
+   | `Keeper` | `Removed`, `Usage` | `service.keeps`: you hold people's work |
    | `Worker` | `Work` | You act without being asked: a mailbox to watch |
 
    Check: the service starts. If one is missing it says so: `the manifest has events, and Event is missing`.
+
+   > Note: with `"keeps": true` under `service`, a removal calls `Removed`, and `Erase` comes only when an administrator
+   > asked for it, 7 days later. Without it, a removal calls `Erase` at once.
 
 4. Return a `Problem` for what an administrator can correct, and any other error for the rest.
    Check: Office shows the message beside the field.
@@ -287,7 +291,8 @@ The fake Office is a real HTTP server. It sends setup, settings, updates, events
 | `account := in.Connect(officeexttest.Person("ben"), settings)` | A person connects their account; `TryConnect` when you may refuse it, `CheckConnection` to test one. `account.Disconnect()`, `account.Card(fields)` on their private board |
 | `provider := officeexttest.NewProvider(t, "google", address)`, with `officeexttest.WithProviders(provider.Config("mail"))` | A fake provider, where `address` signs in at once. `SignsInAs`, `Refuse`, `Grant`, `Revoke`, `Down`, `Up`, `TokensLast`; `AccountOf(token)` says whether a token works |
 | `in.SignIn(field, "google", address)` | Somebody signs in: the value for `Configure` or `Connect`. `TrySignIn` when it may be refused; `in.SignInState("")` |
-| `in.NewKey()`, `in.Off()`, `in.Erase()` | A new key, turned off, removed |
+| `in.NewKey()`, `in.Off()`, `in.Erase()` | A new key, turned off, erased |
+| `in.Remove()`, `in.Usage()`, `in.InstallAgain(settings)` | With `keeps`: removed, what you count, installed again with the same ID |
 | `officeexttest.WithStore(store)` | Runs on your Postgres |
 
 ## Run it

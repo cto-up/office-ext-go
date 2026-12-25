@@ -47,6 +47,14 @@ type Store interface {
 	Erase(ctx context.Context, installation string) error
 }
 
+// KeepingStore is a Store for a Keeper. MemoryStore and PostgresStore are.
+type KeepingStore interface {
+	// Stop deletes the key, the settings, the connections and the sign-ins of
+	// an installation, and keeps its signing secret: Office signs with it until
+	// the erase.
+	Stop(ctx context.Context, installation string) error
+}
+
 // Record is an installation as it is kept. Key, SigningSecret and Settings are
 // secret: a Store encrypts them.
 type Record struct {
@@ -176,6 +184,20 @@ func (m *MemoryStore) Erase(_ context.Context, installation string) error {
 	defer m.mu.Unlock()
 	delete(m.records, installation)
 	maps.DeleteFunc(m.deliveries, func(k [2]string, _ *memoryDelivery) bool { return k[0] == installation })
+	maps.DeleteFunc(m.connections, func(k [2]string, _ Connection) bool { return k[0] == installation })
+	maps.DeleteFunc(m.signIns, func(_ string, r SignInRecord) bool { return r.Installation == installation })
+	return nil
+}
+
+func (m *MemoryStore) Stop(_ context.Context, installation string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.records[installation]
+	if !ok {
+		return ErrUnknownInstallation
+	}
+	r.Key, r.Settings = "", nil
+	m.records[installation] = r
 	maps.DeleteFunc(m.connections, func(k [2]string, _ Connection) bool { return k[0] == installation })
 	maps.DeleteFunc(m.signIns, func(_ string, r SignInRecord) bool { return r.Installation == installation })
 	return nil

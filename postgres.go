@@ -295,6 +295,25 @@ func (s *PostgresStore) Erase(ctx context.Context, installation string) error {
 	return nil
 }
 
+func (s *PostgresStore) Stop(ctx context.Context, installation string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, s.sql(`UPDATE {prefix}_installations SET office_key = $2, settings = NULL, updated_at = now() WHERE id = $1`),
+			installation, s.seal(installation, "key", nil))
+		if err != nil {
+			return fmt.Errorf("stop the installation: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrUnknownInstallation
+		}
+		for _, table := range []string{"connections", "sign_ins"} {
+			if _, err := tx.Exec(ctx, s.sql(`DELETE FROM {prefix}_`+table+` WHERE installation_id = $1`), installation); err != nil {
+				return fmt.Errorf("stop the installation: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
 func (s *PostgresStore) SaveConnection(ctx context.Context, installation string, c Connection) error {
 	_, err := s.pool.Exec(ctx, s.sql(`INSERT INTO {prefix}_connections (installation_id, id, settings) VALUES ($1, $2, $3)
 		ON CONFLICT (installation_id, id) DO UPDATE SET settings = EXCLUDED.settings`), installation, c.ID, s.seal(installation, "connection/"+c.ID, c.Settings))

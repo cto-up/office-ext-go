@@ -57,7 +57,7 @@ func TestTheContractIsOffices(t *testing.T) {
 func TestTheServiceHasTheCallsAndCodesOfTheContract(t *testing.T) {
 	c := contracttest.Load(t)
 	paths := slices.Sorted(maps.Keys(c.At("paths").(map[string]any)))
-	if want := []string{"/check", "/connect", "/connect-check", "/disconnect", "/erase", "/events", "/settings", "/setup", "/sign-in", "/sign-in-state", "/test", "/updated"}; !slices.Equal(paths, want) {
+	if want := []string{"/check", "/connect", "/connect-check", "/disconnect", "/erase", "/events", "/removed", "/settings", "/setup", "/sign-in", "/sign-in-state", "/test", "/updated", "/usage"}; !slices.Equal(paths, want) {
 		t.Errorf("the contract has %v, the kit %v", paths, want)
 	}
 	r := newRig(t, &bare{})

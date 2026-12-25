@@ -28,6 +28,8 @@ const (
 	maxChoice       = 200
 	maxKey          = 200
 	maxSetupCode    = 8 << 10
+	maxCounts       = 3
+	maxCountLabel   = 60
 	setupCodePrefix = "office-ext:v1:"
 )
 
@@ -51,6 +53,8 @@ var (
 type limits struct {
 	// call is for one an administrator waits for: Office waits 20 seconds.
 	call time.Duration
+	// usage is for a count: Office waits 5 seconds.
+	usage time.Duration
 	// answer is when an event still at work is answered "try again": Office
 	// waits 15 seconds.
 	answer time.Duration
@@ -63,7 +67,7 @@ type limits struct {
 }
 
 var defaultLimits = limits{
-	call: 18 * time.Second, answer: 12 * time.Second, event: 4 * time.Minute,
+	call: 18 * time.Second, usage: 4 * time.Second, answer: 12 * time.Second, event: 4 * time.Minute,
 	say: 4 * time.Second, sayAgain: []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, time.Minute},
 }
 
@@ -123,6 +127,9 @@ func newService(work context.Context, cfg Config, ext Extension) (*service, erro
 			return nil, errors.New("the store keeps no connections: use OpenPostgres, or give yours the methods of ConnectionStore")
 		}
 	}
+	if m.Service.Keeps && !isStore[KeepingStore](cfg.Store) {
+		return nil, errors.New("the store cannot keep a removed installation: use OpenPostgres, or give yours the method of KeepingStore")
+	}
 	s := &service{
 		connections: connections,
 		manifest:    m, ext: ext, store: cfg.Store, offices: allowed, log: log, now: time.Now, limits: defaultLimits, work: work,
@@ -173,6 +180,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	call := strings.TrimPrefix(r.URL.Path, "/")
 	calls := map[string]func(context.Context, message) (any, error){
 		"check": s.check, "settings": s.settings, "updated": s.settings, "events": s.event, "test": s.test, "erase": s.erase,
+		"removed": s.removed, "usage": s.usage,
 		"connect-check": s.connectCheck, "connect": s.connect, "disconnect": s.disconnect,
 		"sign-in": s.beginSignIn, "sign-in-state": s.signInState,
 	}
@@ -524,6 +532,54 @@ func (s *service) erase(ctx context.Context, m message) (any, error) {
 		return nil, fmt.Errorf("erase: %w", err)
 	}
 	return nil, s.store.Erase(ctx, m.installation)
+}
+
+func isStore[T any](s Store) bool { _, ok := s.(T); return ok }
+
+var errKeepsNothing = invalid("the manifest of this service has no keeps")
+
+func (s *service) removed(ctx context.Context, m message) (any, error) {
+	k, ok := s.ext.(Keeper)
+	if !ok || !s.manifest.Service.Keeps {
+		return nil, errKeepsNothing
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.limits.call)
+	defer cancel()
+	in := s.installation(m)
+	if err := s.forgetAll(ctx, in); err != nil {
+		return nil, fmt.Errorf("removed: %w", err)
+	}
+	if err := k.Removed(ctx, in); err != nil {
+		return nil, fmt.Errorf("removed: %w", err)
+	}
+	return nil, s.store.(KeepingStore).Stop(ctx, m.installation)
+}
+
+func (s *service) usage(ctx context.Context, m message) (any, error) {
+	k, ok := s.ext.(Keeper)
+	if !ok || !s.manifest.Service.Keeps {
+		return nil, errKeepsNothing
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.limits.usage)
+	defer cancel()
+	counts, err := k.Usage(ctx, s.installation(m))
+	if err != nil {
+		return nil, fmt.Errorf("usage: %w", err)
+	}
+	if len(counts) > maxCounts {
+		return nil, fmt.Errorf("usage: %d counts; the limit is %d", len(counts), maxCounts)
+	}
+	for _, c := range counts {
+		if c.N < 0 || c.Label["en"] == "" {
+			return nil, errors.New("usage: a count is not below 0, and its label has English")
+		}
+		for lang, text := range c.Label {
+			if n := utf8.RuneCountInString(text); !langRe.MatchString(lang) || n == 0 || n > maxCountLabel {
+				return nil, fmt.Errorf("usage: a label is by language of two letters, 1 to %d characters: %q has %d", maxCountLabel, lang, n)
+			}
+		}
+	}
+	return map[string]any{"lines": append([]Count{}, counts...)}, nil
 }
 
 func (s *service) begin(ctx context.Context, m message) (Attempt, error) {
