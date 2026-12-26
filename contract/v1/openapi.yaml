@@ -235,7 +235,7 @@ info:
 
     | In a meeting | |
     | --- | --- |
-    | Who may ask | Whoever may write in your panel, when its `app.json` has the permission `run`. A guest too, when `for` names `guests`: `by.kind` is `guest`, with no `email` |
+    | Who may ask | Whoever may write in your panel, when its `manifest.json` has the permission `run`. A guest too, when `for` names `guests`: `by.kind` is `guest`, with no `email` |
     | What | No command on a card, and none that deletes |
     | `pass` | Left out for a guest, and without `teamId`: they would open nothing |
 
