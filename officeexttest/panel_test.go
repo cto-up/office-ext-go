@@ -26,7 +26,7 @@ func (a *answering) Event(ctx context.Context, in officeext.Installation, e offi
 
 func panelRig(t *testing.T) (*answering, *Office, *Installation, *Card) {
 	path := filepath.Join(t.TempDir(), "extension.json")
-	raw := `{"id":"com.acme.mail","prefix":"acme_mail","version":"1.0.0","service":{"events":["item.done"]},"apps":["` + thread + `"]}`
+	raw := `{"id":"com.acme.mail","prefix":"acme_mail","version":"1.0.0","service":{"events":["item.done"]},"apps":[{"key":"` + thread + `","elements":{"message":{"type":"object"}}}]}`
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}

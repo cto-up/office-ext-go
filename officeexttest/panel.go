@@ -55,7 +55,7 @@ func (c *Card) Panel(app string) *Panel {
 }
 
 func (c *Card) panel(app string) (*Panel, error) {
-	if !slices.Contains(c.o.manifest.Apps, app) {
+	if !slices.Contains(c.o.manifest.Apps, appKey(app)) {
 		return nil, fmt.Errorf("app_not_enabled: %q is not an app of extension.json", app)
 	}
 	if c.panels[app] == nil {

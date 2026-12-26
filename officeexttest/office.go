@@ -46,7 +46,7 @@ type Office struct {
 		ID, Version, Prefix string
 		For                 string
 		Name                officeext.Text
-		Apps                []string
+		Apps                []appKey
 		Pages               []page
 		Service             struct{ Public struct{ Name string } }
 		Provides            struct {
@@ -71,6 +71,19 @@ type Office struct {
 	runsLast      time.Duration
 	locales       map[string]string
 	known         map[string]officeext.Person
+}
+
+// appKey is what extension.json says of an app: its key alone, or all of it.
+type appKey string
+
+func (k *appKey) UnmarshalJSON(raw []byte) error {
+	if raw[0] == '"' {
+		return json.Unmarshal(raw, (*string)(k))
+	}
+	var app struct{ Key string }
+	err := json.Unmarshal(raw, &app)
+	*k = appKey(app.Key)
+	return err
 }
 
 type upload struct {
