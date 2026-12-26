@@ -55,6 +55,27 @@ func (in *Installation) FieldsChanged(c *Card, keys ...string) *Delivery {
 	})
 }
 
+// cardParts are what item.changed can name.
+var cardParts = []string{"due_on", "owner", "tags", "title", "type"}
+
+// Changed sends item.changed: somebody else changed the card's title, owner,
+// due_on, tags or type. Office sends one for all those of a moment.
+func (in *Installation) Changed(c *Card, parts ...string) *Delivery {
+	in.o.t.Helper()
+	if len(parts) == 0 {
+		in.o.t.Fatal("officeexttest: Office sends nothing when nothing changed")
+	}
+	for _, p := range parts {
+		if !slices.Contains(cardParts, p) {
+			in.o.t.Fatalf("officeexttest: item.changed never names %q, only %s", p, strings.Join(cardParts, ", "))
+		}
+	}
+	card := c.read()
+	return in.Event("item.changed", map[string]any{
+		"id": c.ID, "teamId": card.Board, "ownerId": card.OwnerID, "changed": slices.Sorted(slices.Values(parts)),
+	})
+}
+
 // give is what the card's fields are once by has given them patch, and the
 // keys of the extension's that differ.
 func (c *Card) give(by Writer, patch officeext.Fields) (officeext.Fields, []string, error) {

@@ -169,4 +169,7 @@ type EventData struct {
 	Elements []string `json:"elements"`
 	// Fields are the keys of your fields that changed, of item.fields_changed.
 	Fields []string `json:"fields"`
+	// Changed is what of the card changed, of item.changed: due_on, owner, tags,
+	// title or type.
+	Changed []string `json:"changed"`
 }

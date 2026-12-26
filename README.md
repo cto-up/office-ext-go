@@ -350,6 +350,7 @@ The fake Office is a real HTTP server. It sends setup, settings, updates, events
 | `card.Panel(app).Write(officeexttest.Person("ana"), ops…)` | A person, or an `Agent`, writes in your app. `WrittenBy(officeexttest.Service)` is what you wrote. Schemas are not checked |
 | `card.Write(officeexttest.Person("ana"), fields)` | A person, or an `Agent`, changes the card's fields, by the rules of `writer` and `resets_with`. It answers your keys that changed. The kind of a value is not checked |
 | `in.FieldsChanged(card, changed...)` | Sends `item.fields_changed` |
+| `in.Changed(card, "due_on", "title")` | Sends `item.changed`: somebody else changed the card |
 | `run := in.Run(officeexttest.Person("ana"), card, key, input)` | A person asks for a command. The service is told twice, and `run` is over: `Status()`, `Sentence()`. `card.ChangedBy()` says who changed the card. `in.Start` does not wait; `run.Tell()` tells once more |
 | `in.RunOnPage(officeexttest.Person("ana"), teamID, key, input)` | The same from one of your pages, open for a team: `""` with `"for": "person"` |
 | `in.RunInMeeting(officeexttest.Guest("dan"), meetingID, teamID, key, input)` | The same from your panel in a meeting, by a `Person` or a `Guest`. `office.Knows("dan", "Dan", "")` names them for a command with `"who": true` |

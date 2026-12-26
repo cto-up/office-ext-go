@@ -939,16 +939,20 @@ components:
     Event:
       type: object
       description: |
-        Ids only, never a title or a text: read the rest over MCP.
+        Ids only, never a title or a text: read the rest over MCP. A file of a drive has no id but its
+        path, so its `url` holds it; its `id` only tells two files apart.
 
         | Event | When | `data`, beside `id` and `url` |
         | --- | --- | --- |
         | `item.created` | A card is created on a team's board | `teamId`, `ownerId` |
         | `item.moved` | A card's column or status changes on its board | `teamId`, `ownerId` |
         | `item.done` | A card that was not done becomes done | `teamId`, `ownerId` |
+        | `item.changed` | Someone else than you changes a card's title, owner, due date, tags or type | `changed`, `teamId`, `ownerId` |
         | `meeting.ended` | A meeting ends | `teamId`, `kindId` |
         | `meeting.notes_ready` | A meeting's notes are written | `teamId`, `kindId`, `pageId` |
         | `kb.page.version_saved` | A person saves a version of a page | `teamId`, `notebookId` |
+        | `drive.file_added` | A file is added to a team's drive in Office, not in the drive itself | `teamId` |
+        | `drive.file_changed` | A file of a team's drive is replaced in Office, not in the drive itself | `teamId` |
         | `app.changed` | Someone else than you changes your app on a card: a person or an AI agent | `itemId` (the card, as `id`), `app`, `stateId`, `elements`, `teamId`, `ownerId` |
         | `item.fields_changed` | Someone else than you changes your fields on a card | `itemId` (the card, as `id`), `fields`, `teamId`, `ownerId` |
         | `command.run` | Somebody asks for one of your commands | `runId` (as `id`), `command`, `by`, and `itemId` on a card; from a page `teamId` instead, and never who; with `for: person`, neither |
@@ -961,6 +965,11 @@ components:
         `{"a1": {"id": "…", "kind": "person"}}`, where `kind` is `person`, `agent`, `extension` or `guest`, and `id` is empty
         for someone erased. Do what only a person may ask when `kind` is `person`, and never for an element that is not in
         `writers`. For an agent, and for you with the pass of a run, `id` is the person acted for.
+
+        `item.changed` comes once a card has been left alone for 10 seconds, or changed for 60 seconds without a pause:
+        usually 10 to 40 seconds after the change, 90 at most. Changes made meanwhile are one event. `changed` holds one or
+        more of `due_on`, `owner`, `tags`, `title` and `type`, never a value: read the card with `office_get_item`. A card
+        that only moves, and one whose description, files or fields change, sends none.
 
         `item.fields_changed` comes at once, one event for each change. `fields` has the keys of your fields that changed,
         never a value: read the card with `office_get_item`. A field that `resets_with` another is in it when Office emptied it.
@@ -1006,6 +1015,11 @@ components:
               type: array
               maxItems: 10
               items: { type: string, maxLength: 40, description: The key of a field of yours }
+            changed:
+              type: array
+              maxItems: 5
+              description: What of the card changed, of `item.changed`.
+              items: { type: string, enum: [due_on, owner, tags, title, type] }
             elements:
               type: array
               maxItems: 100

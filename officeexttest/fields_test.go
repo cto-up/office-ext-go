@@ -206,3 +206,25 @@ func TestAChangeMadeOnOtherValuesSavesNothing(t *testing.T) {
 		t.Errorf("a board it left: %v", err)
 	}
 }
+
+type listener struct {
+	basic
+	got []officeext.Event
+}
+
+func (l *listener) Event(_ context.Context, _ officeext.Installation, e officeext.Event) error {
+	l.got = append(l.got, e)
+	return nil
+}
+
+func TestAServiceHearsWhatChangedOnACard(t *testing.T) {
+	l := &listener{}
+	_, in := withFields(t, l)
+	card := in.Card(nil)
+	if d := in.Changed(card, "title", "due_on"); d.Status != 204 {
+		t.Fatalf("answered %d", d.Status)
+	}
+	if e := l.got[0]; e.Name != "item.changed" || e.Data.ID != card.ID || e.Data.TeamID != card.Board() || fmt.Sprint(e.Data.Changed) != "[due_on title]" {
+		t.Errorf("the event was %+v", e)
+	}
+}
