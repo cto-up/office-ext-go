@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,8 @@ import (
 
 const askManifest = `{"id":"com.acme.mail","prefix":"acme_mail","version":"1.0.0","for":"team","service":{},"apps":["acme_mail_thread"],
 	"provides":{"fields":[{"key":"acme_mail_amount"},{"key":"acme_mail_status","writer":"extension"}],
-	"commands":[{"key":"acme_mail_ask","effect":"change"},{"key":"acme_mail_look","effect":"read"}]}}`
+	"commands":[{"key":"acme_mail_ask","effect":"change"},{"key":"acme_mail_look","effect":"read"},
+		{"key":"acme_mail_answer","effect":"change","for":["people","guests"],"who":true}]}}`
 
 // commander runs do for either command.
 type commander struct {
@@ -27,7 +29,7 @@ func (c *commander) Commands() map[string]officeext.Command {
 	do := func(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
 		return c.do(ctx, in, run)
 	}
-	return map[string]officeext.Command{"acme_mail_ask": do, "acme_mail_look": do}
+	return map[string]officeext.Command{"acme_mail_ask": do, "acme_mail_look": do, "acme_mail_answer": do}
 }
 
 func commandRig(t *testing.T) (*commander, *Office, *Installation, *Card) {
@@ -225,4 +227,32 @@ func TestACommandFromAPageHasItsTeamAndMoreData(t *testing.T) {
 	if in.Run(Person("ana"), card, "acme_mail_ask", nil); !errors.Is(onCard, officeext.ErrDataTooLarge) {
 		t.Errorf("as much from a card: %v", onCard)
 	}
+}
+
+func TestAPanelInAMeetingAsksForAPersonOrAGuest(t *testing.T) {
+	ext, office, in, card := commandRig(t)
+	office.Knows("ana", "Ana Lopez", "ana@acme.example")
+	office.Knows("dan", "Dan", "")
+	var got officeext.Run
+	var made error
+	ext.do = func(ctx context.Context, _ officeext.Installation, run officeext.Run) (string, error) {
+		got = run
+		_, made = run.AsPerson.CreateCard(ctx, officeext.Card{Title: "Made", Board: team})
+		return "Done.", nil
+	}
+	expect := func(r *Run, by Writer, who officeext.Person, meeting, inTeam string, pass error) {
+		t.Helper()
+		expectRun(t, r, Done, "Done.")
+		if got.By.ID != by.ID || got.By.Kind != by.Kind || got.Person != who || got.MeetingID != meeting || got.TeamID != inTeam || !errors.Is(made, pass) {
+			t.Errorf("by %v %q %q, meeting %q, team %q, a card: %v", got.By, got.Person.Name, got.Person.Email, got.MeetingID, got.TeamID, made)
+		}
+	}
+	ana := officeext.Person{Name: "Ana Lopez", Email: "ana@acme.example"}
+	expect(in.RunInMeeting(Person("ana"), "m1", team, "acme_mail_answer", nil), Person("ana"), ana, "m1", team, nil)
+	expect(in.RunInMeeting(Person("ana"), "m1", "", "acme_mail_answer", nil), Person("ana"), ana, "m1", "", officeext.ErrNoPass)
+	expect(in.RunInMeeting(Guest("dan"), "m1", team, "acme_mail_answer", nil), Guest("dan"), officeext.Person{Name: "Dan"}, "m1", "", officeext.ErrNoPass)
+	if said := fmt.Sprintf("%v %+v", got, got.Person); strings.Contains(said, "Dan") {
+		t.Errorf("a print names them: %s", said)
+	}
+	expect(in.Run(Person("ana"), card, "acme_mail_ask", nil), Person("ana"), officeext.Person{}, "", "", nil)
 }

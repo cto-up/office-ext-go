@@ -34,7 +34,11 @@ var passTools = []string{
 }
 
 // command is one of the manifest's provides.commands.
-type command struct{ Key, Effect, On string }
+type command struct {
+	Key, Effect, On string
+	For             []string
+	Who             bool
+}
 
 // Run is a command somebody asked for.
 type Run struct {
@@ -44,6 +48,7 @@ type Run struct {
 	account *Account
 	onPage  bool
 	team    string
+	meeting string
 	card    *Card
 	command command
 	input   json.RawMessage
@@ -63,6 +68,12 @@ func (o *Office) RunsLast(d time.Duration) { o.set(func() { o.runsLast = d }) }
 // Speaks says which language a person reads, "en" or "fr". Without it Office
 // does not know, and says "en".
 func (o *Office) Speaks(person, locale string) { o.set(func() { o.locales[person] = locale }) }
+
+// Knows says the name and email address of a person, or the name a guest typed,
+// for a command with "who": true. Without it their name is their id.
+func (o *Office) Knows(id, name, email string) {
+	o.set(func() { o.known[id] = officeext.Person{Name: name, Email: email} })
+}
 
 // Run has a person ask for a command on a card, nil for one that is on no card,
 // with what they filled in, and waits for what they are told. The service is told of the run twice, by two
@@ -88,6 +99,25 @@ func (in *Installation) RunOnPage(by Writer, team, key string, input map[string]
 		in.o.t.Fatal(`officeexttest: a page is open for one team, and for none with "for": "person"`)
 	}
 	r := in.start(&Run{by: by, team: team, onPage: true}, key, input)
+	r.Wait()
+	return r
+}
+
+// RunInMeeting is Run from the extension's panel in a meeting, by a Person or a
+// Guest. team is the meeting's, empty when it has none, or when the extension
+// or the person is not in it; a guest is in no team.
+func (in *Installation) RunInMeeting(by Writer, meeting, team, key string, input map[string]any) *Run {
+	in.o.t.Helper()
+	if i := slices.IndexFunc(in.o.manifest.Provides.Commands, func(c command) bool { return c.Key == key }); i >= 0 {
+		c, guest := in.o.manifest.Provides.Commands[i], by.Kind == officeext.WriterGuest
+		if c.Effect == "delete" || by.Kind == agentKind || guest && !slices.Contains(c.For, "guests") || !guest && len(c.For) > 0 && !slices.Contains(c.For, "people") {
+			in.o.t.Fatalf("officeexttest: a panel in a meeting does not run %q for %s: see its effect and for in extension.json", key, by.Kind)
+		}
+		if guest {
+			team = ""
+		}
+	}
+	r := in.start(&Run{by: by, team: team, meeting: meeting, onPage: true}, key, input)
 	r.Wait()
 	return r
 }
@@ -222,14 +252,24 @@ func (o *Office) onRun(in *Installation, name string, args json.RawMessage) (any
 		r.end(status, strings.TrimSpace(a.Message))
 		return map[string]any{"runId": r.id, "finished": true}, nil
 	}
-	r.pass = "offp_" + newSecret()
-	by := map[string]string{"id": r.by.ID, "kind": r.by.Kind, "locale": cmp.Or(o.locales[r.by.ID], "en")}
-	out := map[string]any{"command": r.command.Key, "input": r.input, "by": by, "pass": r.pass, "expiresAt": r.expires.UTC()}
+	by := map[string]any{"id": r.by.ID, "kind": r.by.Kind, "locale": cmp.Or(o.locales[r.by.ID], "en")}
+	out := map[string]any{"command": r.command.Key, "input": r.input, "by": by, "expiresAt": r.expires.UTC()}
 	if r.account != nil {
 		out["connection"] = r.account.ID
 		if r.by.Kind == agentKind {
 			by["id"], by["name"] = "vera", AgentName
 		}
+	}
+	if r.command.Who && r.by.Kind != agentKind {
+		p := o.known[r.by.ID]
+		by["person"] = map[string]string{"name": cmp.Or(p.Name, r.by.ID), "email": p.Email}
+	}
+	if r.meeting != "" {
+		out["meetingId"] = r.meeting
+	}
+	if r.meeting == "" || r.team != "" {
+		r.pass = "offp_" + newSecret()
+		out["pass"] = r.pass
 	}
 	if r.onPage {
 		out["onPage"] = true

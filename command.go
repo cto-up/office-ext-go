@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -31,8 +32,12 @@ type Command func(ctx context.Context, in Installation, run Run) (string, error)
 type Run struct {
 	ID      string
 	Command string
-	// By is who asked: the person, or an AI agent.
+	// By is who asked: the person, an AI agent, or the guest of a meeting.
 	By Writer
+	// Person is their name and email address, for a command with "who": true
+	// that a person or a guest asked for; a guest has no address. Like Input,
+	// it is left out of prints, logs and JSON.
+	Person Person `json:"-"`
 	// AgentName is the agent's, when By is one that acts for a person who
 	// connected their account: "Prepared by Vera". It is empty otherwise.
 	AgentName string
@@ -43,6 +48,9 @@ type Run struct {
 	CardID string
 	// TeamID is the team of the page it was asked from, if one.
 	TeamID string
+	// MeetingID is the meeting whose panel it was asked from, if one. TeamID is
+	// then the meeting's, when both they and the extension are in that team.
+	MeetingID string
 	// Connection is the account of who asked, for an extension with
 	// "for": "person", else its ID is empty. An AI agent asks with the account
 	// of the person it acts for. Work with this account and no other.
@@ -52,12 +60,19 @@ type Run struct {
 	Input json.RawMessage `json:"-"`
 	// AsPerson acts as who asked, on the cards both they and the extension
 	// open, until the run ends. Use it for what they ask, and in.Office for the
-	// extension's own work.
+	// extension's own work. In a meeting without TeamID, and for a guest, it
+	// opens nothing: each call answers ErrNoPass.
 	AsPerson *Office `json:"-"`
 
 	data    *json.RawMessage
 	maxData int
 }
+
+// Person is somebody as Office names them.
+type Person struct{ Name, Email string }
+
+// Format keeps them out of a print.
+func (Person) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "a person") }
 
 // MaxData is what SetData takes, in bytes of JSON, and MaxPageData what it
 // takes for a run asked from one of your pages.
@@ -68,6 +83,20 @@ const (
 
 // ErrDataTooLarge is SetData's, over what the run takes: give less.
 var ErrDataTooLarge = errors.New("the data of a run is too large")
+
+// ErrNoPass is what Run.AsPerson answers when the run opens nothing in Office.
+var ErrNoPass = errors.New("this run opens nothing in Office as who asked")
+
+type noPass struct{}
+
+func (noPass) RoundTrip(*http.Request) (*http.Response, error) { return nil, ErrNoPass }
+
+func (s *service) asPerson(in Installation, pass string) *Office {
+	if pass == "" {
+		return newOffice(&http.Client{Transport: noPass{}}, in.OfficeURL, "")
+	}
+	return newOffice(s.client, in.OfficeURL, pass)
+}
 
 // SetData adds an object to the sentence, for an AI agent to read, or for your
 // page when the run is asked from it: elsewhere people see the sentence alone, and nobody the data of a command that failed. Put what
@@ -155,11 +184,12 @@ func (s *service) order(ctx context.Context, in Installation, id string) (Run, t
 	ctx, cancel := context.WithTimeout(ctx, s.limits.answer)
 	defer cancel()
 	var o struct {
-		Command string          `json:"command"`
-		Input   json.RawMessage `json:"input"`
-		ItemID  string          `json:"itemId"`
-		TeamID  string          `json:"teamId"`
-		// OnPage is that it was asked from a page.
+		Command   string          `json:"command"`
+		Input     json.RawMessage `json:"input"`
+		ItemID    string          `json:"itemId"`
+		TeamID    string          `json:"teamId"`
+		MeetingID string          `json:"meetingId"`
+		// OnPage is that it was asked from a page, or a panel in a meeting.
 		OnPage bool `json:"onPage"`
 		// Connection is empty for an extension of teams.
 		Connection string `json:"connection"`
@@ -167,6 +197,7 @@ func (s *service) order(ctx context.Context, in Installation, id string) (Run, t
 			Writer
 			Locale string `json:"locale"`
 			Name   string `json:"name"`
+			Person Person `json:"person"`
 		} `json:"by"`
 		Pass      string    `json:"pass"`
 		ExpiresAt time.Time `json:"expiresAt"`
@@ -182,7 +213,7 @@ func (s *service) order(ctx context.Context, in Installation, id string) (Run, t
 	if o.OnPage || o.TeamID != "" {
 		maxData = MaxPageData
 	}
-	return Run{maxData: maxData, ID: id, Command: o.Command, By: o.By.Writer, AgentName: o.By.Name, TeamID: o.TeamID, Connection: account, Locale: cmp.Or(o.By.Locale, "en"), CardID: o.ItemID, Input: o.Input, AsPerson: newOffice(s.client, in.OfficeURL, o.Pass), data: new(json.RawMessage)}, o.ExpiresAt, nil
+	return Run{maxData: maxData, ID: id, Command: o.Command, By: o.By.Writer, AgentName: o.By.Name, TeamID: o.TeamID, MeetingID: o.MeetingID, Person: o.By.Person, Connection: account, Locale: cmp.Or(o.By.Locale, "en"), CardID: o.ItemID, Input: o.Input, AsPerson: s.asPerson(in, o.Pass), data: new(json.RawMessage)}, o.ExpiresAt, nil
 }
 
 // account is the connection of a run. Without its settings, the command says

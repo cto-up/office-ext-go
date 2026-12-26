@@ -70,6 +70,7 @@ type Office struct {
 	runs          []*Run
 	runsLast      time.Duration
 	locales       map[string]string
+	known         map[string]officeext.Person
 }
 
 type upload struct {
@@ -105,7 +106,7 @@ func New(t testing.TB, ext officeext.Extension, manifest string, opts ...Option)
 	if err != nil {
 		t.Fatalf("officeexttest: %v", err)
 	}
-	o := &Office{t: t, refused: map[string]bool{}, lost: map[string]bool{}, installations: map[string]*Installation{}, uploads: map[string]upload{}, tools: map[string]func(json.RawMessage) (any, error){}, runsLast: 15 * time.Minute, locales: map[string]string{}}
+	o := &Office{t: t, refused: map[string]bool{}, lost: map[string]bool{}, installations: map[string]*Installation{}, uploads: map[string]upload{}, tools: map[string]func(json.RawMessage) (any, error){}, runsLast: 15 * time.Minute, locales: map[string]string{}, known: map[string]officeext.Person{}}
 	if err := json.Unmarshal(raw, &o.manifest); err != nil {
 		t.Fatalf("officeexttest: %s: %v", manifest, err)
 	}

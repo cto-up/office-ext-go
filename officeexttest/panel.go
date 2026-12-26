@@ -24,6 +24,9 @@ var Service = Writer{Kind: "extension"}
 // Person is someone who opened the card.
 func Person(id string) Writer { return Writer{"person", id} }
 
+// Guest is somebody without an account, in a meeting.
+func Guest(id string) Writer { return Writer{officeext.WriterGuest, id} }
+
 // Agent is an AI agent.
 func Agent(id string) Writer { return Writer{"agent", id} }
 

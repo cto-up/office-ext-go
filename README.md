@@ -244,6 +244,10 @@ With `"for": "person"`, each person connects an account of their own, and you wo
 4. Delete the rest of what you hold in `Disconnect`. Give your table `REFERENCES acme_mail_connections (installation_id, id) ON DELETE CASCADE`, and it goes by itself.
    Check: `account.Disconnect()` in a test, then your table is empty.
 
+> Note: with `"who": true` on a command, `run.Person` has the name and email address of whoever asked; the guest of a meeting has no address. It stays out of prints and logs: keep it out of yours.
+
+> Note: in a meeting without `run.TeamID`, and for a guest, `run.AsPerson` opens nothing: `ErrNoPass`.
+
 > Note: an AI agent may ask for a person: `run.By.Kind` is `agent` and `run.AgentName` its name.
 
 > Note: nobody may learn who connected or when: put no address, name or connection in a log. The kit does not.
@@ -348,6 +352,7 @@ The fake Office is a real HTTP server. It sends setup, settings, updates, events
 | `in.FieldsChanged(card, changed...)` | Sends `item.fields_changed` |
 | `run := in.Run(officeexttest.Person("ana"), card, key, input)` | A person asks for a command. The service is told twice, and `run` is over: `Status()`, `Sentence()`. `card.ChangedBy()` says who changed the card. `in.Start` does not wait; `run.Tell()` tells once more |
 | `in.RunOnPage(officeexttest.Person("ana"), teamID, key, input)` | The same from one of your pages, open for a team: `""` with `"for": "person"` |
+| `in.RunInMeeting(officeexttest.Guest("dan"), meetingID, teamID, key, input)` | The same from your panel in a meeting, by a `Person` or a `Guest`. `office.Knows("dan", "Dan", "")` names them for a command with `"who": true` |
 | `office.RunsLast(time.Second)` | The next runs have less than 15 minutes |
 | `office.Draft()` | Not installed yet: try `Check` and `Configure` with wrong settings |
 | `in := office.InstallVersion("1.0.0", settings)`, then `in.Update("1.1.0", settings)` | An installation changes version. `officeexttest.Keep` stands for a password not typed again |

@@ -220,7 +220,9 @@ info:
        twice, and by two deliveries. You acted on it already: answer 2xx and do nothing.
     2. Call `office_get_command_run` with your key and `runId`. It answers `command`, `input`, `by`,
        `pass`, `expiresAt`, and `itemId` on a card, `teamId` from one of your pages, or `connection` with `for: person`.
-       `onPage` is true from one of your pages, and for a link or a search (see "Say what your links lead to").
+       `onPage` is true from one of your pages or your panel in a meeting, and for a link or a search (see "Say what your links lead to").
+       From a panel in a meeting it answers `meetingId` too, and `teamId` when that meeting is of a team both you and the person are in.
+       With `"who": true` on the command, `by.person` has the `name` of the person, and their `email`; never for an AI agent.
        `by.locale` is the language to answer in, `en` or `fr`: that of the screen they asked on, else
        the one of their profile, else `en`. It answers `run_over`: nobody waits any more, do nothing.
     3. Do the work. For what the person asks for, call Office with `Authorization: Bearer {pass}`
@@ -230,6 +232,15 @@ info:
        most 16 KiB, for an AI agent, or 256 KiB, for your page. Once: the second answers `run_over`.
        In `data`, put the words of somebody else, such as the title of an email, under a key named
        `quoted`, and none in `message`: an agent must not take them for yours.
+
+    | In a meeting | |
+    | --- | --- |
+    | Who may ask | Whoever may write in your panel, when its `app.json` has the permission `run`. A guest too, when `for` names `guests`: `by.kind` is `guest`, with no `email` |
+    | What | No command on a card, and none that deletes |
+    | `pass` | Left out for a guest, and without `teamId`: they would open nothing |
+
+    With `"forget": true` on a command, Office deletes the run and its deliveries once it was answered, or after 15 minutes: nothing says
+    who ran it from a page or a meeting. Keep and log nothing either.
 
     From a page, answer as fast as you can: somebody looks at it, waiting. `data` is what `app.run` gives your page.
 
