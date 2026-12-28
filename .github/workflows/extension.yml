@@ -27,6 +27,18 @@ jobs:
         with: { fetch-depth: 0 }
       - name: No secret in the commits
         run: docker run --rm -v "$PWD:/src" zricethezav/gitleaks:v8.30.1 git --redact --no-banner /src
+      - name: The Makefile and the README of every extension of ours
+        if: github.repository_owner == 'cto-up'
+        run: |
+          want="install test test-all"
+          [ ! -f package.json ] || want="$want dev check submit"
+          listed=$(make -s help) || listed=""
+          for target in $want; do
+            grep -qE "^ +make $target( |$)" <<< "$listed" ||
+              { echo "::error::make help does not list $target. Take the Makefile that office-ext create writes."; exit 1; }
+          done
+          grep -q '`make install`' README.md ||
+            { echo "::error::README.md does not start the work with make install. See the one office-ext create writes."; exit 1; }
       - uses: actions/setup-node@v5
         if: hashFiles('package.json') != ''
         with: { node-version: 22 }
