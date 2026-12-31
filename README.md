@@ -107,7 +107,7 @@ For a verdict that must not outlive what it was given on.
    }
    ```
 
-   Check: the service starts. It names a command that has no function.
+   Check: the service starts. It names a command that has no function. One that `opens` a page needs none: Office never sends it.
 2. Use `run.AsPerson` for what they ask: Office applies their rights, and History names both of you. Use `in.Office` for your own work, and for a file over 3 MB.
 3. Return the sentence they read, 1 to 300 characters, in `run.Locale`: `officeext.Text{"en": "Approved.", "fr": "Approuvé."}.In(run.Locale)`. Return a `Problem` for what they can correct: the kit picks its language.
    Check: `run := in.Run(officeexttest.Person("ana"), card, "acme_check_approve", nil)`, then `run.Status()` and `run.Sentence()`. After `office.Speaks("ana", "fr")`, Ana reads French.

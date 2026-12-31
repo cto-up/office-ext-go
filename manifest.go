@@ -30,8 +30,20 @@ type manifest struct {
 	Provides struct {
 		Commands []struct {
 			Key string `json:"key"`
+			// Opens is set on one that opens a page: Office never sends it.
+			Opens *struct{} `json:"opens"`
 		} `json:"commands"`
 	} `json:"provides"`
+}
+
+// commands are the keys of those that need a function.
+func (m manifest) commands() (keys []string) {
+	for _, c := range m.Provides.Commands {
+		if c.Opens == nil {
+			keys = append(keys, c.Key)
+		}
+	}
+	return keys
 }
 
 func parseManifest(raw []byte) (manifest, error) {
@@ -60,7 +72,7 @@ type ability struct {
 
 var abilities = []ability{
 	{"events", "Event", func(m manifest) bool { return len(m.Service.Events) > 0 }, is[EventHandler]},
-	{"commands", "Commands", func(m manifest) bool { return len(m.Provides.Commands) > 0 }, is[Commander]},
+	{"commands", "Commands", func(m manifest) bool { return len(m.commands()) > 0 }, is[Commander]},
 	{"accounts", "Connect", func(m manifest) bool { return m.For == "person" }, is[Connector]},
 	{"keeps", "Removed", func(m manifest) bool { return m.Service.Keeps }, is[Keeper]},
 	{"public pages", "ServePublic", func(m manifest) bool { return m.Service.Public != nil }, is[Publisher]},
@@ -74,9 +86,9 @@ func (m manifest) check(ext Extension) error {
 			return fmt.Errorf("the manifest has %s, and %s is missing", a.what, a.method)
 		}
 	}
-	for _, c := range m.Provides.Commands {
-		if commandsOf(ext)[c.Key] == nil {
-			return fmt.Errorf("the manifest has the command %q, and Commands has no function for it", c.Key)
+	for _, key := range m.commands() {
+		if commandsOf(ext)[key] == nil {
+			return fmt.Errorf("the manifest has the command %q, and Commands has no function for it", key)
 		}
 	}
 	return nil

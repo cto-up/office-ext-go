@@ -486,6 +486,16 @@ func TestACommandNobodyHandlesStopsTheServiceAtOnce(t *testing.T) {
 	}
 }
 
+func TestACommandThatOpensAPageNeedsNoFunction(t *testing.T) {
+	_, err := newService(t.Context(), Config{
+		Manifest: []byte(`{"id":"com.acme.mail","prefix":"acme_mail","service":{},"provides":{"commands":[{"key":"acme_mail_write","on":"chat","opens":{"page":"mail"}}]}}`),
+		Offices:  []string{"https://a.example"}, Store: NewMemoryStore(), Development: true,
+	}, &bare{})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAnEventOfARunWithoutItsIdIsRefused(t *testing.T) {
 	r, _, _ := runRig(t, nil)
 	expect(t, r.send(callOf("events", `"item.done"`, `"command.run"`)), 400, "invalid_body")

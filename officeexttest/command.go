@@ -38,6 +38,7 @@ type command struct {
 	Key, Effect, On string
 	For             []string
 	Who             bool
+	Opens           *struct{}
 }
 
 // Run is a command somebody asked for.
@@ -127,6 +128,9 @@ func (in *Installation) start(r *Run, key string, input map[string]any) *Run {
 	i := slices.IndexFunc(in.o.manifest.Provides.Commands, func(c command) bool { return c.Key == key })
 	if i < 0 {
 		in.o.t.Fatalf("officeexttest: %q is not in provides.commands of extension.json", key)
+	}
+	if in.o.manifest.Provides.Commands[i].Opens != nil {
+		in.o.t.Fatalf("officeexttest: %q opens a page: Office does not send it to the service", key)
 	}
 	if r.card == nil && in.o.manifest.Provides.Commands[i].On == "card" {
 		in.o.t.Fatalf("officeexttest: %q is for a card", key)
